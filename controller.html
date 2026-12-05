@@ -1,0 +1,46 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ガチャ操作</title>
+<style>
+body{margin:0;padding:16px;font-family:"Yu Gothic UI","Meiryo",sans-serif;background:#1b1b22;color:#eee}
+h2{font-size:18px;margin:18px 0 8px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:16px;padding:12px 16px;border-radius:10px;border:1px solid #555;background:#2c2c36;color:#eee;cursor:pointer;min-width:90px}
+button.rand{background:#3b5bdb;border-color:#3b5bdb}
+button:active{transform:scale(.97)}
+#st{margin-top:16px;font-size:14px;color:#aaa;min-height:20px}
+.warn{color:#ff8a8a}
+</style></head><body>
+<div id="nokey" class="warn" hidden>アドレスに合言葉(#k=…)が付いていません。Claudeからもらったアドレスで開いてください。</div>
+<h2>ちびしづのぞき</h2>
+<div class="row">
+<button class="rand" data-id="nozoki">抽選(確率どおり)</button>
+<button data-id="nozoki" data-r="miss">ハズレ</button>
+<button data-id="nozoki" data-r="near">おしい</button>
+<button data-id="nozoki" data-r="hit">当たり</button>
+</div>
+<h2>カメラで観測</h2>
+<div class="row">
+<button class="rand" data-id="camera">抽選(確率どおり)</button>
+<button data-id="camera" data-r="hazure">ハズレ</button>
+<button data-id="camera" data-r="atari">当たり</button>
+<button data-id="camera" data-r="ootari">大当たり</button>
+<button data-id="camera" data-r="premium">プレミア</button>
+</div>
+<h2>その他</h2>
+<div class="row"><button id="clear">順番待ちを全部消す</button></div>
+<div id="st"></div>
+<script>
+const K=new URLSearchParams(location.hash.slice(1)).get('k');
+const st=document.getElementById('st');
+if(!K){document.getElementById('nokey').hidden=false;}
+async function send(msg){
+  if(!K){st.textContent='合言葉が無いので送れません';st.className='warn';return;}
+  msg.n=Date.now()+'-'+Math.random().toString(36).slice(2);
+  st.className='';st.textContent='送信中…';
+  try{const r=await fetch('https://ntfy.sh/'+K,{method:'POST',body:JSON.stringify(msg)});
+    st.textContent=r.ok?('送りました：'+new Date().toLocaleTimeString()):('送れませんでした('+r.status+')');if(!r.ok)st.className='warn';}
+  catch(e){st.textContent='送れませんでした(ネットを確認)';st.className='warn';}
+}
+document.querySelectorAll('button[data-id]').forEach(b=>b.onclick=()=>send({type:'test',id:b.dataset.id,result:b.dataset.r||null,who:b.dataset.r?'テスト':'手動'}));
+document.getElementById('clear').onclick=()=>send({type:'clear'});
+</script></body></html>

@@ -318,10 +318,22 @@
       if (!m) return;
       if (m.n) { if (done.has(m.n)) return; done.add(m.n); if (done.size > 200) done.clear(); }
       if (m.type === 'settings') { settings = deepMerge(DEFAULTS, m.settings); Sound.volume = settings.volume; saveSettings(settings, true); }
-      if (m.type === 'test' && m.id === def.id) enqueue(m.result || null, 'テスト');
+      if (m.type === 'test' && m.id === def.id) enqueue(m.result || null, m.who || 'テスト');
       if (m.type === 'clear') queue.length = 0;
     }
     try { const bc = new BroadcastChannel(CHANNEL); bc.onmessage = (ev) => handle(ev.data); } catch (e) {}
+    // 操作パネル(ネット上)からの命令:ntfy の合言葉チャンネルで受け取る(LIVE Studioの中にも届く)
+    (function () {
+      const TOPIC = (new URLSearchParams(location.hash.slice(1))).get('k'); // 合言葉はアドレスの#k=の後ろ(ファイルには書かない)
+      if (!TOPIC) return;
+      let es = null;
+      function open() {
+        try { es = new EventSource('https://ntfy.sh/' + TOPIC + '/sse?since=' + Math.floor(Date.now() / 1000)); } catch (e) { setTimeout(open, 5000); return; }
+        es.onmessage = (ev) => { try { const d = JSON.parse(ev.data); if (d.event === 'message') handle(JSON.parse(d.message)); } catch (e) {} };
+        es.onerror = () => { try { es.close(); } catch (e) {} setTimeout(open, 5000); };
+      }
+      open();
+    })();
     // OBSの中:WebSocketで受け取る。つながったら操作パネルに「設定ちょうだい」と言う
     ObsLink.on((m) => { if (m && m.type === 'connected') ObsLink.send({ type: 'hello', id: def.id }); else handle(m); });
     ObsLink.start();

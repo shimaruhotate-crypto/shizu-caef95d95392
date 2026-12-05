@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>カメラで観測ガチャ</title>
+<link rel="stylesheet" href="font.css">
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="se.js"></script>
+<script src="obsws.js"></script>
+<script src="core.js"></script>
+<script>
+/* カメラで観測ガチャ(一番高い・全画面・約10秒) ドパ仕様
+ * 指フレームでのぞく → カメラを構える → レンズが3回光る(期待度の色) → シャッター → 写真が浮かび上がる
+ * 光の線・ランプは使わない。期待度はレンズ・カメラのふち・写真のふちの光と、ピンぼけの丸い光の粒で見せる
+ * hazure : ワールドイズマインのピンぼけ写真 + ちびしづチーン(ハズレ②はレンズが赤まで光って期待させる)
+ * atari  : ワールドイズマインの写真 + 全力キラキラ
+ * ootari : レンズが金に上がる → 愛言葉IV(ライブ・引き)の写真、蝶が写真から飛び出す + 爆笑(3回に1回、真っ暗→確変ならずの煽り)
+ * premium: 大当たりと同じ流れ → ガシャンと真っ暗 → 確変突入 → 写真がはじけてライブの顔アップ。画面全体に虹の光の粒・キラキラ・コイン
+ * ブラウザソースは配信画面と同じ大きさ(1080×1920 / 1920×1080)で全体にかぶせる。
+ * 絵はすべて img フォルダ(元の絵のコピーを縮小したもの)。
+ */
+const { E, D } = ShizuGacha;
+
+// ---- 時間割
+const PEEK = 0.25;            // 指フレームが出る
+const DIVE = 1.25;            // 目に吸い込まれる
+const CAM = 1.55;             // カメラを構えた絵
+const LAMP_AT = [2.3, 2.9, 3.5];
+const PROMO = 3.9;            // 大当たり/プレミア:レンズの色が1段上がる
+const SHUT = 4.25;            // シャッター
+const FLASH = 4.36;
+const DROP = 4.45;            // 写真が落ちてくる
+const DEV = [4.85, 5.75];     // 写真が浮かび上がる
+const CL = 5.8;               // 山場
+// 確変:プレミアは大当たりと同じ流れ → ガシャンと真っ暗 → 虹があふれて確変突入 → プレミア
+// 大当たりも3回に1回くらい、真っ暗になるけど確変に入れない煽りが入る(variant 1)
+const KAKU = 6.9;             // ガシャン(画面が止まって真っ暗)
+// 真っ暗の中の鼓動:だんだん速くなり、色が 青→緑→赤→金 と上がっていく
+const BEATS = [[7.15, 0], [7.5, 1], [7.78, 2], [8.0, 2], [8.18, 3]];
+const SILENT = 8.3;           // 鼓動が終わって、真ん中の光が虹の玉にふくらむ(来るか…!)
+const FIZZ = 8.72;            // プシュン:玉がしぼんで消える(煽りはここで終わり)
+const FLOOD = 9.5;            // (本物だけ)静かになったあと、ドン!と虹があふれる
+const PB = FLOOD + 1.4;       // 写真がはじけて、ライブの顔アップ
+const FAKE = 2.7;             // 煽りで止まっていた時間(この分だけ後ろにずれる)
+
+// ランプの色(0青 1緑 2赤 3金 4虹)。ハズレ②は当たりと同じ赤まで点く
+const LAMP_TIER = { hazure: [[0, 0, 1], [0, 1, 2]], atari: [[0, 1, 2]], ootari: [[1, 2, 2]], premium: [[1, 2, 2]] };   // プレミアは途中まで大当たりと同じに見せる
+function lampTiers(r, v) { const a = LAMP_TIER[r]; return a[Math.min(v, a.length - 1)]; }
+function lensTier(t, r, v) {
+  const L = lampTiers(r, v);
+  let ti = -1;
+  LAMP_AT.forEach((at, i) => { if (t >= at) ti = L[i]; });
+  if (t >= PROMO && r === 'ootari') ti = 3;
+  if (t >= PROMO && r === 'premium') ti = 3;
+  return ti;
+}
+const resultTier = { hazure: 0, atari: 2, ootari: 3, premium: 4 };
+
+// 写真から飛び出す蝶
+const FLY = (() => { const rnd = E.rng(33); return Array.from({ length: 9 }, (_, i) => ({ an: -Math.PI / 2 + (i - 4) * 0.36 + (rnd() - 0.5) * 0.2, sp: 0.75 + rnd() * 0.5, ph: rnd() * 6, sz: 0.75 + rnd() * 0.5, dl: rnd() * 0.35 })); })();
+
+// ピンぼけの丸い光の粒(写真っぽい背景の光)
+const BOKEH = (() => { const rnd = E.rng(44); return Array.from({ length: 34 }, () => ({ x: rnd(), y: rnd(), s: rnd(), ph: rnd() * 6, sp: 0.2 + rnd() * 0.5 })); })();
+function bokeh(ctx, W, H, t, alpha, colorFn, n = 34) {
+  if (alpha <= 0) return;
+  const M = Math.min(W, H);
+  for (let i = 0; i < Math.min(n, BOKEH.length); i++) {
+    const b = BOKEH[i];
+    const x = b.x * W + Math.sin(t * b.sp + b.ph) * M * 0.03;
+    const y = ((b.y - t * b.sp * 0.03) % 1 + 1) % 1 * H;
+    const r = M * (0.025 + b.s * 0.09);
+    const a = alpha * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 1.7 + b.ph)));
+    const c = colorFn(i);
+    ctx.save(); ctx.globalAlpha *= a;
+    const g = ctx.createRadialGradient(x, y, r * 0.2, x, y, r);
+    g.addColorStop(0, c); g.addColorStop(0.75, c); g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.globalAlpha *= 0.55; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha /= 0.55; ctx.globalAlpha *= 0.5; ctx.lineWidth = Math.max(1, r * 0.06); ctx.strokeStyle = '#FFFFFF'; ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function butterfly(ctx, im, x, y, size, t, ph, alpha = 1, rot = 0) {
+  const flap = 0.3 + 0.7 * Math.abs(Math.cos(t * 11 + ph));
+  E.img(ctx, im, x, y, size, { sx: flap, rot, alpha });
+}
+
+ShizuGacha.createGacha({
+  id: 'camera',
+  images: {
+    peek: 'img/peek.jpg', camera: 'img/camera.jpg', butterfly: 'img/butterfly.png',
+    wim: 'img/photo_wim.jpg', aiko: 'img/photo_aikotoba.jpg', liveUp: 'img/live_up.jpg',
+    chiin: 'img/face_chiin.png', gaan: 'img/face_gaan.png', kira: 'img/face_kira.png', bakushou: 'img/face_bakushou.png',
+  },
+  variant(r) { return r === 'hazure' ? (Math.random() < 0.5 ? 0 : 1) : r === 'ootari' ? (Math.random() < 1 / 5 ? 1 : 0) : 0; },
+  duration(r, v) { return r === 'hazure' ? 7.4 : r === 'atari' ? 9.2 : r === 'ootari' ? (v === 1 ? 10.2 + FAKE : 10.2) : PB + 3.6; },
+
+  drawBase(ctx, W, H, t, r, v, durOv) {
+    const I = this.img;
+    const M = Math.min(W, H);
+    const cx = W / 2, cy = H / 2;
+    const dur = durOv || this.duration(r, v);
+    const appear = E.easeOut(E.seg(t, 0, 0.4));
+    const vanish = 1 - E.seg(t, dur - 0.5, dur);
+    const settings = ShizuGacha.loadSettings();
+    if (settings.gachas.camera.dim) {
+      ctx.fillStyle = `rgba(8,14,34,${0.55 * appear * vanish})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // 全体のゆれ・寄り
+    let shake = 0, punch = 0;
+    if (t >= FLASH) { const q = E.seg(t, FLASH, FLASH + 0.4); shake += Math.sin(q * 60) * M * 0.012 * (1 - q); }
+    if (r !== 'hazure' && t >= CL) { const q = E.seg(t, CL, CL + 0.6); shake += Math.sin(q * 70) * M * 0.02 * (1 - q); punch = 0.06 * (1 - E.easeOut(E.seg(t, CL, CL + 0.45))); }
+    if ((r === 'ootari' || r === 'premium') && t >= PROMO) { const q = E.seg(t, PROMO, PROMO + 0.35); shake += Math.sin(q * 60) * M * 0.01 * (1 - q); }
+
+    ctx.save();
+    ctx.globalAlpha = vanish;
+    ctx.translate(cx + shake, cy + shake * 0.4); ctx.scale(1 + punch, 1 + punch); ctx.translate(-cx, -cy);
+
+    // ================= 1) 指フレームでのぞく
+    if (t >= PEEK && t < CAM) {
+      const bw = Math.min(W * 0.92, H * 0.36 * 2.5), bh = bw / 2.5;
+      const inK = E.backOut(E.seg(t, PEEK, PEEK + 0.4));
+      const dive = E.easeIn(E.seg(t, DIVE, CAM + 0.1));
+      // 目のあたり(絵の中の位置)に向かって寄る
+      const ex = 0.55, ey = 0.44;
+      const z = 1 + 0.06 * E.seg(t, PEEK, DIVE) + dive * 6;
+      ctx.save();
+      ctx.translate(cx, cy); ctx.scale(0.7 + 0.3 * inK, 0.7 + 0.3 * inK); ctx.rotate(-0.03 * (1 - dive));
+      ctx.globalAlpha *= E.seg(t, PEEK, PEEK + 0.15);
+      // 枠(白いふち)
+      E.rr(ctx, -bw / 2 - M * 0.012, -bh / 2 - M * 0.012, bw + M * 0.024, bh + M * 0.024, M * 0.04);
+      ctx.fillStyle = '#FFFFFF'; ctx.fill();
+      E.rr(ctx, -bw / 2, -bh / 2, bw, bh, M * 0.03); ctx.clip();
+      const iw = bw * z, ih = bh * z;
+      ctx.drawImage(I.peek, (ex - 0.5) * bw - iw * ex, (ey - 0.5) * bh - ih * ey, iw, ih);
+      ctx.restore();
+      // 目がキラッ
+      const gk = E.seg(t, 0.75, 1.15);
+      if (gk > 0 && gk < 1) D.sparkle(ctx, cx + bw * 0.06, cy - bh * 0.08, M * 0.07 * Math.sin(gk * Math.PI), 1, '#FFFFFF');
+    }
+    // ================= 2) カメラを構える + ランプ
+    const camW = Math.min(W * 0.72, H * 0.5 * (1200 / 1040));
+    const camH = camW * 1040 / 1200;
+    if (t >= CAM && t < FLASH + 0.05) {
+      const inK = E.backOut(E.seg(t, CAM, CAM + 0.45));
+      let s = (0.6 + 0.4 * inK) * (1 + 0.07 * E.easeIn(E.seg(t, LAMP_AT[0], SHUT)));
+      LAMP_AT.forEach((at) => { const q = E.seg(t, at, at + 0.25); if (q > 0 && q < 1) s *= 1 + 0.035 * Math.sin(q * Math.PI); });
+      const camY = cy + M * 0.04;
+      const L = lampTiers(r, v);
+      const lt = lensTier(t, r, v);
+
+      // ピンぼけの光の粒(レンズの色が上がるほど多く・濃く)
+      const kickAt = [...LAMP_AT, ...((r === 'ootari' || r === 'premium') ? [PROMO] : [])].filter((a) => t >= a).pop();
+      const kick = kickAt !== undefined ? 1 - E.seg(t, kickAt, kickAt + 0.5) : 0;
+      if (lt >= 0) bokeh(ctx, W, H, t, (0.35 + 0.12 * lt + 0.4 * kick) * E.seg(t, LAMP_AT[0], LAMP_AT[0] + 0.3), (i) => lt >= 4 ? D.hsl(i * 40 + t * 90, 95, 65) : (i % 3 ? D.tierColor(lt, t, 'light') : D.tierColor(lt, t, 'base')), 14 + lt * 5);
+
+      ctx.save();
+      ctx.translate(cx, camY); ctx.scale(s, s); ctx.rotate(-0.025);
+      // 影・白いふち・絵
+      E.rr(ctx, -camW / 2 + M * 0.012, -camH / 2 + M * 0.018, camW, camH, M * 0.035);
+      ctx.fillStyle = 'rgba(6,10,30,0.35)'; ctx.fill();
+      // 白いふち:期待度の色でぼわっと光る(レンズが光るたびに強く)
+      ctx.save();
+      if (lt >= 0) { ctx.shadowColor = lt >= 4 ? D.hsl(t * 300, 100, 60) : D.tierColor(lt, t, 'base'); ctx.shadowBlur = M * (0.04 + 0.02 * lt + 0.08 * kick); }
+      E.rr(ctx, -camW / 2 - M * 0.012, -camH / 2 - M * 0.012, camW + M * 0.024, camH + M * 0.024, M * 0.04);
+      ctx.fillStyle = '#FFFFFF'; ctx.fill();
+      if (lt >= 2) ctx.fill();
+      ctx.restore();
+      ctx.save(); E.rr(ctx, -camW / 2, -camH / 2, camW, camH, M * 0.03); ctx.clip();
+      ctx.drawImage(I.camera, -camW / 2, -camH / 2, camW, camH);
+      // レンズが期待度の色で光る
+      if (lt >= 0) {
+        const lx = -camW / 2 + camW * 0.257, ly = -camH / 2 + camH * 0.775, lr = camW * 0.13;
+        const pulse = 0.6 + 0.4 * Math.sin(t * 14) + kick * 0.8;
+        const g = ctx.createRadialGradient(lx, ly, 0, lx, ly, lr * (1.6 + kick));
+        const c = D.tierColor(lt, t, 'base');
+        g.addColorStop(0, D.tierColor(lt, t, 'light')); g.addColorStop(0.45, c); g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.globalAlpha = Math.min(1, 0.75 * pulse); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(lx, ly, lr * (1.6 + kick), 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
+        D.sparkle(ctx, lx - lr * 0.3, ly - lr * 0.35, lr * 0.45 * pulse, 1, '#FFFFFF');
+      }
+      ctx.restore();
+      // ファインダーの角(じわっと寄る)
+      const fk = E.seg(t, CAM + 0.3, CAM + 0.7);
+      if (fk > 0) {
+        const gap = M * (0.06 - 0.03 * E.seg(t, LAMP_AT[0], SHUT)), arm = M * 0.06;
+        ctx.strokeStyle = `rgba(255,255,255,${fk})`; ctx.lineWidth = M * 0.012; ctx.lineCap = 'round';
+        for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+          const x = sx * (camW / 2 + gap), y = sy * (camH / 2 + gap);
+          ctx.beginPath(); ctx.moveTo(x, y - sy * arm); ctx.lineTo(x, y); ctx.lineTo(x - sx * arm, y); ctx.stroke();
+        }
+      }
+      ctx.restore();
+
+      // レンズが光った瞬間:レンズのまわりで全力キラキラ
+      {
+        const lx = cx + (-camW / 2 + camW * 0.257) * s, lyy = camY + (-camH / 2 + camH * 0.775) * s;
+        [...LAMP_AT.map((at, i) => [at, L[i]]), ...((r === 'ootari' || r === 'premium') ? [[PROMO, lensTier(PROMO + 0.01, r, v)]] : [])].forEach(([at, ti], i) => {
+          const q = E.seg(t, at, at + 0.7);
+          if (q <= 0 || q >= 1) return;
+          const big = at === PROMO ? 1.8 : 1 + ti * 0.2;
+          D.glitter(ctx, lx, lyy, M * 0.18 * big * (0.6 + 0.4 * q), M * 0.18 * big * (0.6 + 0.4 * q), t, { n: Math.round(8 + ti * 4 + (at === PROMO ? 14 : 0)), size: M * 0.035 * big, seed: 10 + i, color: ti >= 4 ? (j) => D.hsl(j * 50 + t * 200, 100, 70) : D.tierColor(ti, t, 'light'), alpha: 1 - E.easeIn(q), speed: 2 });
+        });
+        if ((r === 'ootari' || r === 'premium') && t >= PROMO) D.flash(ctx, W * 3, H * 3, 0.5 * (1 - E.seg(t, PROMO, PROMO + 0.25)));
+      }
+      // シャッター(上下から閉じる)
+      if (t >= SHUT) {
+        const k = t < FLASH - 0.03 ? E.easeIn(E.seg(t, SHUT, FLASH - 0.03)) : 1 - E.easeOut(E.seg(t, FLASH - 0.03, FLASH + 0.05));
+        ctx.fillStyle = '#0A0F22';
+        ctx.fillRect(-W, -H, W * 3, H + cy * k);
+        ctx.fillRect(-W, H - cy * k, W * 3, H * 2);
+      }
+    }
+
+    // 吸い込まれる瞬間の白(カメラの絵より上にかぶせる)
+    if (t >= DIVE + 0.15 && t < CAM + 0.45) {
+      const a = t < CAM ? E.seg(t, DIVE + 0.15, CAM) : 1 - E.seg(t, CAM, CAM + 0.45);
+      ctx.fillStyle = `rgba(255,255,255,${a})`; ctx.fillRect(-W, -H, W * 3, H * 3);
+    }
+
+    // ================= 3) 写真
+    const pw = Math.min(W * 0.66, H * 0.42);          // ポラロイドの横幅
+    const ph = pw * 1.18, ps = pw * 0.88;              // 縦・写真部分
+    if (t >= DROP && r !== 'premium' || (r === 'premium' && t >= DROP && t < CL)) {
+      const dk = E.backOut(E.seg(t, DROP, DROP + 0.45));
+      let px = cx, py = cy - M * 0.02 - (1 - dk) * H * 0.7;
+      let rot = -0.06 + (1 - dk) * 0.4;
+      // ハズレ:がっかりして傾いて少し落ちる
+      if (r === 'hazure') { const sk = E.easeOut(E.seg(t, 6.0, 6.5)); rot += 0.12 * sk; py += M * 0.03 * sk; }
+      const tierC = resultTier[r];
+
+      // 後ろ:ピンぼけの光の粒(当たり以上は結果の色で多め)
+      {
+        const k = E.seg(t, DROP, DROP + 0.4) * (r === 'hazure' ? 0.5 : 1);
+        const boost = r !== 'hazure' && t >= CL ? 1 - E.seg(t, CL, CL + 0.8) : 0;
+        bokeh(ctx, W, H, t, k * (0.45 + 0.1 * tierC + 0.5 * boost),
+          (i) => tierC >= 4 ? D.hsl(i * 40 + t * 90, 95, 65) : r === 'hazure' ? 'rgba(160,175,215,1)' : (i % 3 ? D.tierColor(tierC, t, 'light') : D.tierColor(tierC, t, 'base')), r === 'hazure' ? 12 : 20 + tierC * 4);
+      }
+      // 写真が浮かび上がる前の「期待」:ふちが期待度の色で光る
+      const devK = E.seg(t, DEV[0], DEV[1]);
+
+      ctx.save();
+      ctx.translate(px, py); ctx.rotate(rot);
+      ctx.fillStyle = 'rgba(6,10,30,0.35)'; E.rr(ctx, -pw / 2 + M * 0.012, -ph / 2 + M * 0.02, pw, ph, M * 0.012); ctx.fill();
+      if (r !== 'hazure' && t >= DEV[0]) {
+        ctx.save(); ctx.shadowColor = tierC >= 4 ? D.hsl(t * 300, 100, 60) : D.tierColor(tierC, t, 'base');
+        ctx.shadowBlur = M * (0.06 + 0.02 * tierC) * devK * (1 + 0.25 * Math.sin(t * 8));
+        E.rr(ctx, -pw / 2, -ph / 2, pw, ph, M * 0.012); ctx.fillStyle = '#FFFFFF'; ctx.fill(); ctx.fill(); ctx.restore();
+      }
+      E.rr(ctx, -pw / 2, -ph / 2, pw, ph, M * 0.012); ctx.fillStyle = '#FFFDF8'; ctx.fill();
+      // 写真の中身
+      const ox = -ps / 2, oy = -ph / 2 + (pw - ps) / 2;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(ox, oy, ps, ps); ctx.clip();
+      const blur = r === 'hazure' ? ps * 0.035 : 0;
+      ctx.save();
+      if (blur) { ctx.filter = `blur(${blur}px)`; ctx.translate(ps * 0.05, ps * 0.03); ctx.rotate(0.12); }
+      // 当たり・ハズレ:ワールドイズマイン / 大当たり(プレミアも途中まで):愛言葉IVのライブの絵(引き)
+      const photo = r === 'ootari' || r === 'premium' ? I.aiko : I.wim;
+      const pz = (r === 'hazure' ? 1.3 : 1.04) + 0.03 * E.easeOut(E.seg(t, DEV[0], DEV[1] + 1.5));     // ゆっくり寄る
+      ctx.drawImage(photo, -ps * pz / 2, oy + ps / 2 - ps * pz / 2, ps * pz, ps * pz);
+      ctx.restore();
+      // 現像前の暗さ(だんだん浮かび上がる)
+      if (devK < 1) { ctx.fillStyle = `rgba(36,40,52,${1 - E.easeInOut(devK)})`; ctx.fillRect(ox, oy, ps, ps); }
+      // プレミア:写真の中が虹色にぎらつく
+      if (r === 'premium' && t >= DEV[0]) {
+        ctx.globalAlpha = 0.55 * devK;
+        const g = ctx.createLinearGradient(ox, oy, ox + ps, oy + ps);
+        for (let i = 0; i <= 6; i++) g.addColorStop(i / 6, D.hsl(i * 55 + t * 260, 95, 62));
+        ctx.fillStyle = g; ctx.fillRect(ox, oy, ps, ps); ctx.globalAlpha = 1;
+      }
+      // 写真の上で全力キラキラ
+      if (r !== 'hazure' && t >= DEV[1] - 0.3) {
+        const a = E.seg(t, DEV[1] - 0.3, CL + 0.2);
+        D.glitter(ctx, 0, oy + ps / 2, ps * 0.55, ps * 0.55, t, { n: r === 'atari' ? 30 : 46, size: ps * 0.085, seed: 3, alpha: a, speed: 1.4,
+          color: tierC >= 4 ? (j) => D.hsl(j * 47 + t * 160, 100, 72) : (j) => j % 2 ? '#FFFFFF' : D.tierColor(tierC, t, 'light') });
+      }
+      ctx.restore();
+      ctx.lineWidth = M * 0.003; ctx.strokeStyle = 'rgba(40,50,90,0.25)'; ctx.strokeRect(ox, oy, ps, ps);
+
+      // 顔が写真の右下からひょこっと出る
+      const face = (im, at, x0, sz) => {
+        const k = E.backOut(E.seg(t, at, at + 0.35));
+        if (k <= 0) return;
+        const fy = ph / 2 - sz * 0.13 + (1 - k) * sz * 0.25;
+        E.img(ctx, im, x0, fy, sz * (0.8 + 0.2 * k), { alpha: E.seg(t, at, at + 0.12), rot: 0.06 });
+      };
+      if (r === 'hazure') {
+        if (t < 6.0) face(I.gaan, DEV[1] - 0.05, pw * 0.33, pw * 0.8);
+        else face(I.chiin, 6.0, pw * 0.33, pw * 0.8);
+      } else if (r === 'atari') face(I.kira, CL + 0.15, pw * 0.33, pw * 0.8);
+      else if (r === 'ootari') { face(t < 7.2 ? I.kira : I.bakushou, t < 7.2 ? CL + 0.15 : 7.2, pw * 0.33, pw * 0.84); }
+      ctx.restore();
+
+      // 写真のまわりでもキラキラ(当たり以上・山場から)
+      if (r !== 'hazure' && r !== 'premium' && t >= CL) {
+        D.glitter(ctx, px, py, pw * 0.85, ph * 0.75, t, { n: r === 'atari' ? 26 : 42, size: M * 0.065, seed: 19, alpha: 1 - E.seg(t, dur - 1.0, dur - 0.4), speed: 1.2,
+          color: (j) => j % 2 ? '#FFFFFF' : D.tierColor(tierC, t, 'light') });
+      }
+      // ハズレ:どんより線
+      if (r === 'hazure' && t >= 6.1) {
+        const a = E.seg(t, 6.1, 6.4);
+        ctx.strokeStyle = `rgba(150,170,230,${0.8 * a})`; ctx.lineWidth = M * 0.008; ctx.lineCap = 'round';
+        for (let i = 0; i < 4; i++) {
+          const x = px + pw * (0.08 + i * 0.09), y0 = py + ph * 0.18 + Math.sin(t * 3 + i) * M * 0.005;
+          ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y0 + M * (0.05 + (i % 2) * 0.025) * a); ctx.stroke();
+        }
+      }
+
+      // 大当たり:蝶が写真から飛び出す
+      if (r === 'ootari' && t >= CL) {
+        FLY.forEach((b) => {
+          const k = E.seg(t, CL + b.dl, CL + b.dl + 2.6);
+          if (k <= 0 || k >= 1) return;
+          const d = E.easeOut(k) * M * 0.75 * b.sp;
+          const x = px + Math.cos(b.an) * d + Math.sin(t * 3 + b.ph) * M * 0.03;
+          const y = py - ph * 0.08 + Math.sin(b.an) * d;
+          butterfly(ctx, I.butterfly, x, y, M * 0.11 * b.sz, t, b.ph, 1 - E.seg(k, 0.75, 1), b.an + Math.PI / 2);
+        });
+      }
+      // コインと星
+      if (r !== 'hazure' && r !== 'premium' && t >= CL) {
+        D.burst(ctx, px, py - ph * 0.55, M * 0.1, t - CL, { seed: 5, n: r === 'atari' ? 50 : 90, speed: 0.9, gravity: 1.1, coins: r === 'atari' ? 0.3 : 0.55, stars: 0.35, t, life: 2.6 });
+      }
+    }
+
+    // ================= プレミア:写真がはじけて、ライブの顔アップ
+    if (r === 'premium' && t >= CL) {
+      const k = E.seg(t, CL, CL + 0.5);
+      bokeh(ctx, W, H, t, 0.9 * k, (i) => D.hsl(i * 37 + t * 120, 95, 65), 34);
+      D.glitter(ctx, cx, cy, W * 0.55, H * 0.55, t, { n: 90, size: M * 0.075, seed: 71, alpha: k, speed: 1.3, color: (j) => D.hsl(j * 31 + t * 180, 100, 72) });
+      const up = I.liveUp;   // 確変のあと:ライブの顔アップ(最後までこのまま)
+      const at = CL;
+      const q = E.seg(t, at, at + 0.4);
+      const sz = Math.min(W * 0.9, H * 0.55) * (1.4 - 0.4 * E.backOut(q)) * (1 + 0.02 * Math.sin(t * 6));
+      const bounce = 0;
+      // 白いふちの丸いカード
+      ctx.save(); ctx.translate(cx, cy - bounce); ctx.rotate(0.03 * Math.sin(t * 2));
+      ctx.globalAlpha *= E.seg(t, at, at + 0.1);
+      ctx.beginPath(); ctx.arc(0, 0, sz * 0.53, 0, Math.PI * 2); ctx.fillStyle = '#FFFFFF'; ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, sz * 0.5, 0, Math.PI * 2); ctx.clip();
+      ctx.drawImage(up, -sz / 2, -sz / 2, sz, sz);
+      ctx.restore();
+      ctx.beginPath(); ctx.arc(cx, cy - bounce, sz * 0.53, 0, Math.PI * 2);
+      ctx.lineWidth = M * 0.012; ctx.strokeStyle = D.hsl(t * 200, 95, 62); ctx.stroke();
+      // 蝶が周りを回る
+      for (let i = 0; i < 6; i++) {
+        const an = t * 1.3 + i * Math.PI / 3, rr = sz * (0.65 + 0.05 * Math.sin(t * 3 + i));
+        butterfly(ctx, I.butterfly, cx + Math.cos(an) * rr, cy + Math.sin(an) * rr * 0.85, M * 0.09, t, i, E.seg(t, CL + 0.3, CL + 0.7), an + Math.PI);
+      }
+      D.burst(ctx, cx - sz * 0.62, cy + sz * 0.2, M * 0.12, t - CL, { seed: 31, n: 55, speed: 1.0, gravity: 1.0, coins: 0.55, stars: 0.4, t, life: 3.0 });
+      D.burst(ctx, cx + sz * 0.62, cy + sz * 0.2, M * 0.12, t - CL, { seed: 32, n: 55, speed: 1.0, gravity: 1.0, coins: 0.55, stars: 0.4, t, life: 3.0 });
+      D.burst(ctx, cx, -M * 0.05, M * 0.1, t - CL - 0.4, { seed: 57, n: 60, speed: 0.35, gravity: 0.8, coins: 0.6, stars: 0.3, t, life: 3.2 });
+      D.burst(ctx, cx, cy + sz * 0.62, M * 0.12, t - 7.6, { seed: 77, n: 80, speed: 0.9, gravity: 1.0, coins: 0.5, stars: 0.45, t, life: 2.8 });
+    }
+
+    ctx.restore();
+
+    // フラッシュ(シャッター・山場)
+    if (t >= FLASH) D.flash(ctx, W, H, (1 - E.seg(t, FLASH, FLASH + 0.45)) * vanish);
+    if (r !== 'hazure' && t >= CL) D.flash(ctx, W, H, (r === 'atari' ? 0.7 : 1) * (1 - E.seg(t, CL, CL + 0.4)) * vanish);
+  },
+
+  baseSounds(S, r, v) {
+    // 効果音はPCの「音」フォルダのもの(se.js)
+    S.se('nyu', { at: PEEK, gain: 0.8 });                                    // 指フレームがひょこっ
+    S.se('kira1', { at: 0.8, gain: 0.7 });                                   // 目がキラッ
+    S.se('hyun', { at: DIVE, gain: 0.6, dur: 0.5 });                         // 吸い込まれる
+    S.se('pa', { at: CAM, gain: 0.8 });                                      // カメラを構える
+    lampTiers(r, v).forEach((ti, i) => {                                      // レンズが光るたび、だんだん高く
+      S.se('piko', { at: LAMP_AT[i], gain: 0.8, rate: 1 + 0.14 * ti });
+      if (ti >= 2) S.se('kira1', { at: LAMP_AT[i] + 0.04, gain: 0.6 });
+    });
+    if (r === 'ootari' || r === 'premium') S.se('shakin', { at: PROMO, gain: 0.9 });   // レンズが金に上がる
+    S.se('timpani', { at: CAM + 0.12, gain: 0.45, dur: SHUT - CAM - 0.12 });       // ドラムロール(カメラの絵が出たらすぐ)
+    S.se('shutter', { at: SHUT, gain: 1 });                                  // カシャッ
+    S.se('pafu', { at: DROP, gain: 0.35 });                                  // 写真がひらっ
+    if (r === 'hazure') {
+      S.se('shoge', { at: DEV[1], gain: 0.9 });
+      S.se('chiin', { at: 6.0, gain: 0.9, dur: 1.3 });
+      return;
+    }
+    S.se('jan', { at: CL, gain: 1 });
+    if (r === 'atari') {
+      S.se('fanfare', { at: CL + 0.15, gain: 0.7 });
+      S.se('kirakira', { at: CL + 0.2, gain: 0.6, dur: 2.5 });
+    }
+    if (r === 'ootari') {
+      S.se('dondon', { at: CL + 0.1, gain: 0.8 });
+      S.se('kirakira4', { at: CL + 0.2, gain: 0.6, dur: 3.0 });
+      S.se('kansei', { at: CL + 0.5, gain: 0.55, dur: 3.0 });
+    }
+    if (r === 'premium') {                                                     // 確変のあと、写真がはじけて顔アップ
+      S.se('levelup', { at: CL + 0.1, gain: 0.8 });
+      S.se('kirakira4', { at: CL + 0.2, gain: 0.7, dur: 3.2 });
+      S.se('stadium', { at: CL + 0.3, gain: 0.6, dur: 3.2 });
+    }
+  },
+
+  // ---------------- 確変まわり
+  draw(ctx, W, H, t, r, v) {
+    if (r === 'premium') {
+      if (t < KAKU) this.drawBase(ctx, W, H, t, 'ootari', 0, 99);
+      else if (t < PB) { this.drawBase(ctx, W, H, KAKU, 'ootari', 0, 99); this.kakuhen(ctx, W, H, t, true); }
+      else {
+        this.kakuhen(ctx, W, H, t, true);
+        this.drawBase(ctx, W, H, t - (PB - CL), 'premium', 0, this.duration(r, v) - (PB - CL));
+        this.rainbowFrame(ctx, W, H, t, 1 - E.seg(t, this.duration(r, v) - 0.5, this.duration(r, v)));
+      }
+      return;
+    }
+    if (r === 'ootari' && v === 1) {
+      if (t < KAKU) this.drawBase(ctx, W, H, t, 'ootari', 0);
+      else if (t < KAKU + FAKE) { this.drawBase(ctx, W, H, KAKU, 'ootari', 0); this.kakuhen(ctx, W, H, t, false); }
+      else this.drawBase(ctx, W, H, t - FAKE, 'ootari', 0);
+      return;
+    }
+    this.drawBase(ctx, W, H, t, r, v);
+  },
+
+  // 画面のふちの虹(確変中ずっと)
+  rainbowFrame(ctx, W, H, t, a, thick) {
+    if (a <= 0) return;
+    const M = Math.min(W, H), th = thick || M * 0.035;
+    ctx.save(); ctx.globalAlpha *= a;
+    const cg = ctx.createConicGradient(t * 1.5, W / 2, H / 2);
+    for (let i = 0; i <= 6; i++) cg.addColorStop(i / 6, D.hsl(i * 60, 100, 60));
+    const rad = Math.min(M * 0.05, (Math.min(W, H) - th * 2) / 2);
+    ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.roundRect(th, th, W - th * 2, H - th * 2, rad);
+    ctx.fillStyle = cg; ctx.fill('evenodd');
+    // 内側にぼわっと
+    ctx.shadowColor = D.hsl(t * 240, 100, 65); ctx.shadowBlur = M * 0.05;
+    ctx.beginPath(); ctx.roundRect(th, th, W - th * 2, H - th * 2, rad); ctx.lineWidth = M * 0.006; ctx.strokeStyle = '#FFFFFF'; ctx.stroke();
+    ctx.restore();
+  },
+
+  // ガシャン → 真っ暗 → (本物)虹があふれて「確変突入」 / (煽り)ぷしゅっと戻る
+  kakuhen(ctx, W, H, t, real) {
+    const M = Math.min(W, H), cx = W / 2, cy = H / 2;
+    // 真っ暗
+    let dark = 0.95 * E.seg(t, KAKU + 0.04, KAKU + 0.16);
+    if (!real) dark *= 1 - E.easeIn(E.seg(t, FIZZ + 0.6, KAKU + FAKE - 0.02));
+    if (real && t >= FLOOD) dark = 0.95 - 0.2 * E.seg(t, FLOOD, FLOOD + 0.6);
+    if (real && t >= PB) dark *= 1 - E.seg(t, PB, PB + 0.3);
+    ctx.save(); ctx.fillStyle = `rgba(4,4,12,${dark})`; ctx.fillRect(0, 0, W, H); ctx.restore();
+    // ガシャンの瞬間:白く光ってひび
+    if (t < KAKU + 0.5) {
+      const q = E.seg(t, KAKU, KAKU + 0.5);
+      D.flash(ctx, W, H, 0.9 * (1 - E.seg(t, KAKU, KAKU + 0.08)));
+      ctx.save(); ctx.globalAlpha *= 1 - q; ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = M * 0.006; ctx.lineCap = 'round';
+      const rnd = E.rng(91);
+      for (let i = 0; i < 9; i++) {
+        let x = cx, y = cy, an = (i / 9) * Math.PI * 2 + rnd() * 0.4;
+        ctx.beginPath(); ctx.moveTo(x, y);
+        for (let j = 0; j < 4; j++) { an += (rnd() - 0.5) * 0.7; const d = M * (0.08 + rnd() * 0.12); x += Math.cos(an) * d; y += Math.sin(an) * d; ctx.lineTo(x, y); }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // 鼓動:速くなりながら、ふちと真ん中の小さな光が期待度の色で強くなる
+    if (t >= BEATS[0][0] - 0.05 && t < SILENT) {
+      let last = null;
+      BEATS.forEach(([at, ti], i) => {
+        const q = E.seg(t, at, at + 0.3);
+        if (t >= at) last = [at, ti, i];
+        if (q <= 0 || q >= 1) return;
+        const pw = Math.sin(q * Math.PI) * (0.3 + i * 0.07);
+        const g = ctx.createRadialGradient(cx, cy, M * (0.45 - i * 0.03), cx, cy, Math.hypot(W, H) * 0.6);
+        g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, D.tierColor(ti, t, 'base'));
+        ctx.save(); ctx.globalAlpha *= Math.min(0.85, pw); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.restore();
+      });
+      if (last) {
+        // 真ん中の光:鼓動のたびに大きくなって、ちらつく
+        const [at, ti, i] = last;
+        const k = 1 - E.seg(t, at, at + 0.35);
+        const rr = M * (0.012 + 0.006 * i) * (1 + 0.8 * k) * (0.85 + 0.15 * Math.sin(t * 40));
+        ctx.save(); ctx.shadowColor = D.tierColor(ti, t, 'base'); ctx.shadowBlur = M * (0.04 + 0.01 * i);
+        ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.fillStyle = D.tierColor(ti, t, 'light'); ctx.fill();
+        ctx.restore();
+        D.sparkle(ctx, cx, cy, rr * (2.2 + k), 0.9, '#FFFFFF');
+      }
+    }
+    // 来るか…!:真ん中の光が虹の玉にふくらみ、ふちも虹になりかける(煽りも本物も同じに見せる)
+    if (t >= SILENT && t < FIZZ + 0.35) {
+      const grow = E.easeIn(E.seg(t, SILENT, FIZZ));
+      const shrink = E.easeIn(E.seg(t, FIZZ, FIZZ + 0.3));                 // プシュン:一気にしぼむ
+      const grey = E.seg(t, FIZZ, FIZZ + 0.12);                           // 色が抜けて灰色に
+      const wob = t >= FIZZ ? 1 + 0.25 * Math.sin((t - FIZZ) * 70) * (1 - shrink) : 1 + 0.04 * Math.sin(t * 50);
+      const rr = M * (0.04 + 0.08 * grow) * (1 - shrink) * wob;
+      if (rr > 0.5) {
+        ctx.save();
+        ctx.shadowColor = grey > 0.5 ? '#8A90A0' : D.hsl(t * 500, 100, 60); ctx.shadowBlur = M * (0.05 + 0.12 * grow) * (1 - grey * 0.8);
+        const cg = ctx.createConicGradient(t * 8, cx, cy);
+        for (let i = 0; i <= 6; i++) cg.addColorStop(i / 6, grey > 0.5 ? '#7E8496' : D.hsl(i * 60, 100, 62));
+        ctx.beginPath(); ctx.ellipse(cx, cy, rr * (t >= FIZZ ? 1.15 : 1), rr * (t >= FIZZ ? 0.85 : 1), 0, 0, Math.PI * 2); ctx.fillStyle = cg; ctx.fill();
+        ctx.restore();
+        const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, rr);
+        core.addColorStop(0, `rgba(255,255,255,${0.95 * (1 - grey)})`); core.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = core; ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.fill();
+        if (t < FIZZ) D.glitter(ctx, cx, cy, rr * 2.2, rr * 2.2, t, { n: 12, size: M * 0.04, seed: 77, alpha: grow, speed: 3, color: (j) => D.hsl(j * 60 + t * 300, 100, 72) });
+      }
+      // ふちの虹:ふくらむほど濃く → プシュンで灰色になって消える
+      const fa = t < FIZZ ? grow * 0.85 * (Math.sin(t * 45) > -0.3 ? 1 : 0.4) : (1 - E.seg(t, FIZZ, FIZZ + 0.25)) * 0.6;
+      if (fa > 0) {
+        if (t < FIZZ) this.rainbowFrame(ctx, W, H, t, fa, M * (0.01 + 0.03 * grow));
+        else { ctx.save(); ctx.globalAlpha *= fa; ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.roundRect(M * 0.02, M * 0.02, W - M * 0.04, H - M * 0.04, M * 0.05); ctx.fillStyle = '#6E7487'; ctx.fill('evenodd'); ctx.restore(); }
+      }
+    }
+    // プシュン:灰色の煙がもくもく + 火の粉がぽろぽろ落ちる
+    {
+      const sq = E.seg(t, FIZZ + 0.05, FIZZ + 1.1);
+      if (sq > 0 && sq < 1) {
+        const rnd = E.rng(5);
+        for (let i = 0; i < 9; i++) {
+          const an = -Math.PI / 2 + (rnd() - 0.5) * 2.2, sp = 0.5 + rnd() * 0.6;
+          const x = cx + Math.cos(an) * M * 0.16 * sp * E.easeOut(sq), y = cy + Math.sin(an) * M * 0.12 * sp * E.easeOut(sq) - sq * M * 0.1;
+          const rr = M * (0.04 + 0.06 * E.easeOut(sq)) * (0.7 + rnd() * 0.6);
+          ctx.save(); ctx.globalAlpha *= 0.85 * (1 - E.easeIn(sq));
+          ctx.beginPath(); ctx.arc(x, y, rr, 0, Math.PI * 2); ctx.fillStyle = '#7F879C'; ctx.fill();
+          ctx.beginPath(); ctx.arc(x - rr * 0.18, y - rr * 0.2, rr * 0.86, 0, Math.PI * 2); ctx.fillStyle = '#C3C9D6'; ctx.fill();
+          ctx.beginPath(); ctx.arc(x - rr * 0.35, y - rr * 0.38, rr * 0.3, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fill();
+          ctx.restore();
+        }
+        const rnd2 = E.rng(13);
+        for (let i = 0; i < 8; i++) {
+          const vx = (rnd2() - 0.5) * M * 0.5, vy = -M * (0.1 + rnd2() * 0.25), tt = (t - FIZZ);
+          const x = cx + vx * tt, y = cy + vy * tt + M * 1.4 * tt * tt;
+          ctx.save(); ctx.globalAlpha *= 1 - sq;
+          ctx.beginPath(); ctx.arc(x, y, M * 0.008, 0, Math.PI * 2); ctx.fillStyle = '#A8AEBF'; ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+    if (!real || t < FLOOD) return;
+    // (本物)ドン!と虹がふちからあふれる
+    const fk = E.easeOut(E.seg(t, FLOOD, FLOOD + 0.35));
+    const settle = E.seg(t, FLOOD + 0.35, FLOOD + 0.9);
+    this.rainbowFrame(ctx, W, H, t, 1, M * (0.035 + 0.22 * fk * (1 - settle)));
+    D.flash(ctx, W, H, 0.95 * (1 - E.seg(t, FLOOD, FLOOD + 0.4)));
+    bokeh(ctx, W, H, t, 0.85 * E.seg(t, FLOOD + 0.2, FLOOD + 0.6), (i) => D.hsl(i * 37 + t * 120, 95, 65), 34);
+    D.glitter(ctx, cx, cy, W * 0.5, H * 0.5, t, { n: 70, size: M * 0.075, seed: 66, alpha: E.seg(t, FLOOD + 0.2, FLOOD + 0.6), speed: 1.4, color: (j) => D.hsl(j * 31 + t * 180, 100, 72) });
+    // 「確変突入」の文字(はじける直前まで)
+    if (t < PB + 0.1) {
+      const q = E.seg(t, FLOOD + 0.15, FLOOD + 0.5);
+      const out = E.seg(t, PB - 0.35, PB);
+      if (q > 0) {
+        const fs = Math.min(W * 0.2, H * 0.16);
+        const sc = (2.4 - 1.4 * E.backOut(q)) * (1 + 0.6 * E.easeIn(out)) * (1 + 0.02 * Math.sin(t * 20));
+        const shk = (1 - E.seg(t, FLOOD + 0.5, FLOOD + 0.9)) * M * 0.01 * Math.sin(t * 90);
+        ctx.save();
+        ctx.translate(cx + shk, cy - M * 0.02); ctx.scale(sc, sc); ctx.rotate(-0.06);
+        ctx.globalAlpha *= Math.min(1, q * 3) * (1 - out);
+        ctx.font = `900 ${fs}px "ShizuGachaFont","Noto Sans CJK JP",sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+        const tx = '確変突入', tw = ctx.measureText(tx).width;
+        ctx.lineWidth = fs * 0.34; ctx.strokeStyle = '#6B3F00'; ctx.strokeText(tx, 0, 0);
+        const gold = ctx.createLinearGradient(0, -fs / 2, 0, fs / 2);
+        gold.addColorStop(0, '#FFF6C2'); gold.addColorStop(0.45, '#FFC93C'); gold.addColorStop(1, '#C27C00');
+        ctx.lineWidth = fs * 0.24; ctx.strokeStyle = gold; ctx.strokeText(tx, 0, 0);
+        ctx.lineWidth = fs * 0.07; ctx.strokeStyle = '#FFFFFF'; ctx.strokeText(tx, 0, 0);
+        const rb = ctx.createLinearGradient(-tw / 2, 0, tw / 2, 0);
+        for (let i = 0; i <= 6; i++) rb.addColorStop(i / 6, D.hsl(i * 55 - t * 260, 100, 58));
+        ctx.fillStyle = rb; ctx.fillText(tx, 0, 0);
+        const sw = ((t - FLOOD) * 0.9) % 1;
+        const sh = ctx.createLinearGradient(-tw / 2 + sw * tw * 1.6 - tw * 0.3, 0, -tw / 2 + sw * tw * 1.6, 0);
+        sh.addColorStop(0, 'rgba(255,255,255,0)'); sh.addColorStop(0.5, 'rgba(255,255,255,0.85)'); sh.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.globalCompositeOperation = 'source-atop'; ctx.fillStyle = sh; ctx.fillText(tx, 0, 0);
+        ctx.restore();
+        D.glitter(ctx, cx, cy - M * 0.02, fs * 2.4 * sc / 1.4, fs * 0.8, t, { n: 18, size: fs * 0.25, seed: 8, alpha: (1 - out) * Math.min(1, q * 2), speed: 2.2, color: '#FFF6C2' });
+      }
+    }
+  },
+
+  sounds(S, r, v) {
+    // 時間をずらして鳴らすための入れ物
+    const remap = (map) => ({
+      tone: (f, d, o = {}) => { const a = map(o.at || 0); if (a !== null) S.tone(f, d, { ...o, at: a }); },
+      noise: (d, o = {}) => { const a = map(o.at || 0); if (a !== null) S.noise(d, { ...o, at: a }); },
+      chord: (fs, d, o = {}) => { const a = map(o.at || 0); if (a !== null) S.chord(fs, d, { ...o, at: a }); },
+      riser: (at, ...x) => { const a = map(at); if (a !== null) S.riser(a, ...x); },
+      impact: (at, ...x) => { const a = map(at); if (a !== null) S.impact(a, ...x); },
+      coins: (at, ...x) => { const a = map(at); if (a !== null) S.coins(a, ...x); },
+      fanfare: (at, ...x) => { const a = map(at); if (a !== null) S.fanfare(a, ...x); },
+      se: (name, o = {}) => { const a = map(o.at || 0); if (a !== null) S.se(name, { ...o, at: a }); },
+    });
+    const kakuStart = () => {
+      S.se('ban', { at: KAKU, gain: 1, dur: 0.7 });                           // ガシャン(止まって真っ暗)
+      BEATS.forEach(([at], i) => S.se('heart', { at, gain: 0.55 + i * 0.09, rate: 1 + i * 0.03 }));  // 鼓動(だんだん強く)
+      S.se('gogo', { at: SILENT, gain: 0.9, dur: FIZZ - SILENT + 0.05 });   // 来るか…!
+      S.se('kiran', { at: SILENT + 0.1, gain: 0.5, dur: FIZZ - SILENT });
+      S.se('pafu', { at: FIZZ, gain: 1 });                                    // プシュン
+      S.se('shoge', { at: FIZZ + 0.08, gain: 0.95 });
+      S.se('moku', { at: FIZZ + 0.05, gain: 0.5, dur: 0.9 });
+    };
+    if (r === 'premium') {
+      this.baseSounds(remap((a) => (a < KAKU ? a : null)), 'ootari', 0);
+      kakuStart();
+      S.se('don', { at: FLOOD, gain: 1, dur: 1.5 });                          // ドン!
+      S.se('hero', { at: FLOOD + 0.05, gain: 0.9 });
+      S.se('fanfare', { at: FLOOD + 0.35, gain: 0.8 });
+      S.se('kirakira4', { at: FLOOD + 0.25, gain: 0.6, dur: 1.2 });
+      // はじけて、ライブの顔アップ(元のプレミアの音を後ろへずらす)
+      this.baseSounds(remap((a) => (a >= CL ? a + (PB - CL) : null)), 'premium', 0);
+      return;
+    }
+    if (r === 'ootari' && v === 1) {
+      this.baseSounds(remap((a) => (a < KAKU ? a : a + FAKE)), 'ootari', 0);
+      kakuStart();
+      return;
+    }
+    this.baseSounds(S, r, v);
+  },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,2 @@
+/* 文字の形をプレビューとそろえるためのフォント(使う文字だけ入れた Noto Sans CJK JP Black / SIL Open Font License) */
+@font-face { font-family: "ShizuGachaFont"; src: url("font.otf") format("opentype"); font-weight: 100 900; }

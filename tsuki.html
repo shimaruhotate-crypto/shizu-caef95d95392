@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>月の満ち欠けガチャ</title>
+<link rel="stylesheet" href="font.css">
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="se.js"></script>
+<script src="obsws.js"></script>
+<script src="core.js"></script>
+<script>
+/* 月の満ち欠けガチャ(真ん中の値段・約6秒) ドパ仕様
+ * 三日月がだんだん満ちていく。満ちるたびに月そのものの光の色が上がる: 青→緑→赤→金→虹(周りには何も出さない)
+ * miss : 半月くらいで止まる → ぴえん
+ * near : あと少しで満月 → 雲がかかって隠れる → 号泣
+ * hit  : 満月!一瞬止まって白く光る → 虹色に光って蝶がぶわっと飛び出す → 爆笑
+ * ブラウザソースは 540×640 推奨(ゲーム画面の左上など)。下のふちからちびしづが見上げている。
+ */
+const { E, D } = ShizuGacha;
+
+// 満ちる時刻と、そのときの満ち具合・色
+const FILL = {
+  miss: [[0.2, 0.18, 0], [0.9, 0.34, 0], [1.6, 0.5, 1]],
+  near: [[0.2, 0.18, 0], [0.9, 0.38, 1], [1.6, 0.6, 2], [2.3, 0.8, 2], [3.0, 0.93, 3]],
+  hit: [[0.2, 0.18, 0], [0.9, 0.38, 1], [1.6, 0.6, 2], [2.3, 0.8, 3], [3.0, 0.93, 3]],
+};
+const FULL = 3.85, STOP = 3.6;     // 当たり:3.6〜3.85 ぷるぷる止まる → 満月
+const CLOUD = 3.6;                 // おしい:雲がかかる
+
+function stateAt(t, r) {
+  const L = FILL[r];
+  let p = 0, tier = 0, prev = 0;
+  for (const [at, pp, ti] of L) {
+    if (t >= at) { const k = E.backOut(E.seg(t, at, at + 0.35)); p = prev + (pp - prev) * k; prev = pp; tier = ti; }
+  }
+  if (r === 'hit' && t >= FULL) { p = 1; tier = 4; }
+  return { p, tier };
+}
+
+// 雲(線なし・影あり)
+function cloud(ctx, x, y, s, a) {
+  if (a <= 0) return;
+  ctx.save(); ctx.globalAlpha *= a;
+  const bumps = [[-0.55, 0.1, 0.38], [-0.15, -0.15, 0.5], [0.35, -0.02, 0.42], [0.7, 0.15, 0.3], [0.05, 0.2, 0.45]];
+  ctx.fillStyle = '#B4BFD8';
+  for (const [bx, by, br] of bumps) { ctx.beginPath(); ctx.arc(x + bx * s, y + by * s + s * 0.06, br * s, 0, Math.PI * 2); ctx.fill(); }
+  ctx.fillStyle = '#E8EDF7';
+  for (const [bx, by, br] of bumps) { ctx.beginPath(); ctx.arc(x + bx * s - s * 0.03, y + by * s - s * 0.02, br * s * 0.92, 0, Math.PI * 2); ctx.fill(); }
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.beginPath(); ctx.arc(x - 0.25 * s, y - 0.32 * s, 0.17 * s, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+const BFLY = (() => { const rnd = E.rng(21); return Array.from({ length: 12 }, (_, i) => ({ an: (i / 12) * Math.PI * 2 + rnd() * 0.3, sp: 0.6 + rnd() * 0.5, ph: rnd() * 6, sz: 0.7 + rnd() * 0.5, dl: rnd() * 0.3 })); })();
+
+ShizuGacha.createGacha({
+  id: 'tsuki',
+  images: {
+    moon: 'img/moon.png', butterfly: 'img/butterfly.png',
+    def: 'img/face_default.png', pien: 'img/face_pien.png', bikkuri: 'img/face_bikkuri.png',
+    goukyu: 'img/face_goukyu.png', kira: 'img/face_kira.png', bakushou: 'img/face_bakushou.png',
+  },
+  duration(r) { return r === 'hit' ? 7.6 : r === 'near' ? 6.2 : 3.8; },
+
+  draw(ctx, W, H, t, r) {
+    const I = this.img;
+    const M = Math.min(W, H);
+    const dur = this.duration(r);
+    const appear = E.easeOut(E.seg(t, 0, 0.35));
+    const vanish = 1 - E.seg(t, dur - 0.45, dur);
+    const mx = W / 2, my = H * 0.34, R = M * 0.26;
+    const { p, tier } = stateAt(t, r);
+
+    let zoom = 1, shake = 0, tremble = 0;
+    if ((r === 'hit' || r === 'near') && t >= 3.3 && t < (r === 'hit' ? FULL : CLOUD + 0.2)) tremble = Math.sin(t * 55) * M * 0.006 * E.seg(t, 3.3, 3.6);
+    if (r === 'hit') {
+      zoom = 1 + 0.1 * E.easeOut(E.seg(t, 3.3, FULL)) - 0.1 * E.easeOut(E.seg(t, FULL, FULL + 0.4));
+      const q = E.seg(t, FULL, FULL + 0.6); shake = Math.sin(q * 70) * M * 0.03 * (1 - q);
+    }
+
+    ctx.save();
+    ctx.globalAlpha = appear * vanish;
+    ctx.translate(mx + shake + tremble, my); ctx.scale(zoom * (0.85 + 0.15 * appear), zoom * (0.85 + 0.15 * appear)); ctx.translate(-mx, -my);
+
+    // ---- 月(月そのものが期待度の色で光る。周りには何も出さない)
+    const clouded = r === 'near' ? E.easeInOut(E.seg(t, CLOUD, CLOUD + 0.6)) : 0;
+    // 光っている部分だけを別の紙に描く(満ち欠けの形で切り抜く)
+    const S2 = Math.ceil(R * 2.2);
+    if (!this._lit || this._lit.width !== S2) { this._lit = document.createElement('canvas'); this._lit.width = this._lit.height = S2; }
+    const lc = this._lit.getContext('2d'), c0 = S2 / 2;
+    lc.clearRect(0, 0, S2, S2);
+    lc.globalCompositeOperation = 'source-over';
+    lc.drawImage(I.moon, c0 - R, c0 - R, R * 2, R * 2);
+    // 期待度の色をうっすら月に乗せる
+    lc.globalCompositeOperation = 'source-atop';
+    if (tier >= 4) {
+      const cg = lc.createConicGradient(t * 2.5, c0, c0);
+      for (let i = 0; i <= 6; i++) cg.addColorStop(i / 6, D.hsl(i * 60, 95, 65));
+      lc.fillStyle = cg; lc.globalAlpha = 0.32;
+    } else { lc.fillStyle = D.tierColor(tier, t, 'base'); lc.globalAlpha = tier === 0 ? 0.12 : 0.22; }
+    lc.fillRect(0, 0, S2, S2); lc.globalAlpha = 1;
+    // 本物の満ち欠け:右から光る。影の境目は楕円(半月でまっすぐ、その先は反対にふくらむ)
+    if (p < 1) {
+      const q = Math.max(0, Math.min(1, p)), Rs = R * 1.02, rx = Rs * Math.abs(1 - 2 * q);
+      lc.globalCompositeOperation = 'destination-out';
+      lc.beginPath();
+      lc.arc(c0, c0, Rs, -Math.PI / 2, Math.PI / 2, true);
+      if (q < 0.5) lc.ellipse(c0, c0, Math.max(0.01, rx), Rs, 0, Math.PI / 2, -Math.PI / 2, true);
+      else lc.ellipse(c0, c0, Math.max(0.01, rx), Rs, 0, Math.PI / 2, Math.PI * 1.5, false);
+      lc.closePath(); lc.fill();
+    }
+    lc.globalCompositeOperation = 'source-over';
+
+    // 欠けている側(うっすら見える暗い月)
+    ctx.save();
+    ctx.beginPath(); ctx.arc(mx, my, R, 0, Math.PI * 2); ctx.fillStyle = 'rgba(20,28,66,0.55)'; ctx.fill();
+    ctx.restore();
+    // 光っている部分 + その色の光
+    const st = FILL[r].filter(([at]) => t >= at).pop();
+    const kick = st ? 1 - E.seg(t, st[0], st[0] + 0.5) : 0;
+    let glow = (0.5 + 0.15 * Math.sin(t * 7) + kick * 0.9) * (1 - clouded);
+    if (r === 'hit' && t >= FULL) glow = 1.2 + 0.25 * Math.sin(t * 10);
+    const gcol = tier >= 4 ? D.hsl(t * 260, 100, 62) : D.tierColor(tier, t, 'base');
+    ctx.save();
+    ctx.shadowColor = gcol; ctx.shadowBlur = M * 0.08 * glow;
+    ctx.drawImage(this._lit, mx - c0, my - c0);
+    if (glow > 0.9) { ctx.shadowBlur = M * 0.035 * glow; ctx.drawImage(this._lit, mx - c0, my - c0); }
+    ctx.restore();
+    ctx.drawImage(this._lit, mx - c0, my - c0);
+    // 満ちた瞬間:月の上で全力キラキラ(金以上)
+    FILL[r].forEach(([at, , ti], i) => {
+      const q = E.seg(t, at, at + 0.65);
+      if (!i || ti < 3 || q <= 0 || q >= 1) return;
+      D.glitter(ctx, mx, my, R * 1.1, R * 1.1, t, { n: 16, size: M * 0.065, seed: 6 + i, alpha: 1 - E.easeIn(q), speed: 2.2,
+        color: (j) => j % 2 ? '#FFFFFF' : D.tierColor(ti, t, 'light') });
+    });
+    // 当たり:満月のまわりでずっと全力キラキラ
+    if (r === 'hit' && t >= FULL) {
+      D.glitter(ctx, mx, my, R * 1.35, R * 1.35, t, { n: 34, size: M * 0.075, seed: 52, alpha: vanish, speed: 1.6, color: (j) => D.hsl(j * 41 + t * 180, 100, 72) });
+    }
+
+    // ---- おしい:雲がかかる
+    if (r === 'near' && t >= CLOUD) {
+      const k = E.easeOut(E.seg(t, CLOUD, CLOUD + 0.7));
+      cloud(ctx, mx - R * 2.2 + k * R * 1.75, my - R * 0.2, R * 0.85, 1);
+      cloud(ctx, mx + R * 2.2 - k * R * 1.65, my + R * 0.35, R * 0.95, 1);
+      cloud(ctx, mx - R * 0.1, my - R * 1.9 + k * R * 1.35, R * 0.7, k);
+    }
+    ctx.restore();
+
+    // ---- 蝶がぶわっと(当たり)
+    if (r === 'hit' && t >= FULL) {
+      BFLY.forEach((b) => {
+        const k = E.seg(t, FULL + b.dl, FULL + b.dl + 2.4);
+        if (k <= 0 || k >= 1) return;
+        const d = R * 0.9 + E.easeOut(k) * M * 0.7 * b.sp;
+        const x = mx + Math.cos(b.an) * d + Math.sin(t * 3 + b.ph) * M * 0.02, y = my + Math.sin(b.an) * d * 0.9;
+        const flap = 0.3 + 0.7 * Math.abs(Math.cos(t * 11 + b.ph));
+        E.img(ctx, I.butterfly, x, y, M * 0.11 * b.sz, { sx: flap, rot: b.an + Math.PI / 2, alpha: (1 - E.seg(k, 0.7, 1)) * vanish });
+      });
+      D.burst(ctx, mx, my - R * 0.9, M * 0.09, t - FULL, { seed: 9, n: 30, speed: 0.6, gravity: 1.1, coins: 0.5, stars: 0.4, t, life: 2.6 });
+    }
+
+    // ---- 見上げるちびしづ(下のふち)
+    const F = M * 0.52;
+    let face = 'def';
+    if (r === 'miss' && t >= 2.1) face = 'pien';
+    if (r !== 'miss' && t >= 3.0) face = 'bikkuri';
+    if (r === 'near' && t >= CLOUD + 0.5) face = 'goukyu';
+    if (r === 'hit' && t >= FULL) face = t < FULL + 1.4 ? 'kira' : 'bakushou';
+    const rise = E.backOut(E.seg(t, 0.1, 0.45)), sink = E.easeIn(E.seg(t, dur - 0.45, dur));
+    let fy = H - F * 0.36 + (1 - rise) * F * 0.6 + sink * F * 0.6;
+    if (r === 'hit' && t > FULL) fy -= Math.abs(Math.sin((t - FULL) * 8)) * M * 0.04 * Math.max(0, 1 - (t - FULL) * 0.5);
+    E.img(ctx, I[face], W * 0.66, fy, F, { rot: -0.05, alpha: vanish });
+
+    // フラッシュ
+    if (r === 'hit' && t >= FULL) {
+      const q = E.seg(t, FULL, FULL + 0.4);
+      const g = ctx.createRadialGradient(mx, my, R * 0.5, mx, my, R * 1.6);
+      g.addColorStop(0, `rgba(255,255,255,${1 - q})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    }
+  },
+
+  sounds(S, r) {
+    // 効果音はPCの「音」フォルダのもの(se.js)
+    S.se('nyu', { at: 0.1, gain: 0.8 });
+    const rates = [1, 1.12, 1.26, 1.34, 1.5];
+    FILL[r].forEach(([at, , ti], i) => {
+      S.se('chirin', { at, gain: 0.9, rate: rates[i], dur: 0.9 });          // 満ちるたび、鈴が高くなる
+      if (i) S.se('piko', { at, gain: 0.55, rate: 1 + 0.14 * ti });
+      if (ti >= 3) S.se('kira1', { at: at + 0.05, gain: 0.7 });
+    });
+    if (r === 'miss') S.se('shoge', { at: 2.1, gain: 0.9 });
+    if (r === 'near') {
+      S.se('timpani', { at: 3.1, gain: 0.45, dur: CLOUD - 3.1 });
+      S.se('moku', { at: CLOUD, gain: 0.7, dur: 1.4 });                     // 雲がもくもく
+      S.se('chanchan', { at: CLOUD + 0.7, gain: 0.9 });
+    }
+    if (r === 'hit') {
+      S.se('timpani', { at: 3.1, gain: 0.5, dur: FULL - 3.1 });
+      S.se('jan', { at: FULL, gain: 1 });
+      S.se('levelup', { at: FULL + 0.1, gain: 0.7 });
+      S.se('kirakira4', { at: FULL + 0.2, gain: 0.6, dur: 3.0 });
+      S.se('kansei', { at: FULL + 0.35, gain: 0.5, dur: 2.6 });
+    }
+  },
+});
+</script>
+</body>
+</html>

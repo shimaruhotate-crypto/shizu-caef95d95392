@@ -343,6 +343,7 @@
           if (title) { if (title !== def.id) return; }
           else { const c = cfg(); if (!c.gift || !giftMatches(c.gift, g)) return; }
           if (!cfg().enabled) return;
+          try { localStorage.setItem('shizu-gacha-webhook-mode', '1'); } catch (e) {}
           enqueue(null, g.nickname || '');
         };
         es.onerror = () => { try { es.close(); } catch (e) {} setTimeout(open, 5000); };
@@ -364,6 +365,8 @@
 
     // ---- TikFinity からギフトを受け取る
     connectTikFinity(settings.tikfinityPort, (g) => {
+      // TikFinityのWebhookで回ったことがあるなら、直接の受け取りは使わない(二重に回らないように)
+      try { if (localStorage.getItem('shizu-gacha-webhook-mode') === '1') return; } catch (e) {}
       const c = cfg();
       if (!c.enabled || !c.gift) return;
       if (!giftMatches(c.gift, g)) return;

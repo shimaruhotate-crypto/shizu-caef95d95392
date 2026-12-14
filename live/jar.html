@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>ギフトの瓶</title>
+<!--
+  LIVE Studioの「リンク」用（400×500。OBS用は しづリンクの /overlay/jar）。TikFinityのコインの瓶の代わり（2026-12-14）
+  しづリンクの /api/jar を読んで、届いたギフトの絵を瓶の中へ落としてためる（コイン数は出さない 2026-12-14）
+  ?test=1 … しづリンクなしで、ためしに絵の代わりの玉を落とす
+-->
+<style>
+  html, body { margin: 0; width: 400px; height: 500px; overflow: hidden; background: transparent; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" width="400" height="500"></canvas>
+<script src="link.js?v=1"></script>
+<script>
+const cv = document.getElementById("c"), cx = cv.getContext("2d");
+const W = 400, H = 500;
+// 瓶の内側（玉がぶつかる壁）
+const JL = 62, JR = 338, JT = 118, JB = 470, CORNER = 46;
+const R = 9;             // ギフトの絵の半径（TikFinityのいちばん小さい設定くらい 2026-12-14）
+const MAXB = 900;        // 画面の中の数の上限（重くならないように）。あふれた分は瓶のふちからこぼれ落ちて画面の下へ消える(2026-12-14)
+const RIM = JT - 18;     // 瓶の口の高さ（ふたなし）
+const q = new URLSearchParams(location.search);
+let balls = [], coins = 0, lastSeq = 0, first = true;
+const imgCache = {};
+function img(url) {
+  if (!url) return null;
+  if (!imgCache[url]) { const i = new Image(); i.crossOrigin = "anonymous"; i.src = url; imgCache[url] = i; }
+  return imgCache[url];
+}
+function drop(url, quiet) {
+  const b = { x: JL + R + Math.random() * (JR - JL - 2 * R), y: quiet ? JB - R - Math.random() * 300 : RIM - 60 - Math.random() * 20, side: "in",
+              px: 0, py: 0, a: Math.random() * 6.28, va: (Math.random() - .5) * .2, img: img(url), hue: Math.random() * 360, born: performance.now() };
+  b.px = b.x + (Math.random() - .5) * 2; b.py = b.y - (quiet ? 0 : 2);
+  balls.push(b);
+  if (balls.length > MAXB) balls.splice(0, balls.length - MAXB);
+}
+// 物理（位置を少しずつ動かす簡単なやり方）
+function step() {
+  for (const b of balls) {
+    const vx = (b.x - b.px) * .99, vy = (b.y - b.py) * .99;
+    b.px = b.x; b.py = b.y;
+    b.x += vx; b.y += vy + .45;
+    b.a += b.va; b.va *= .98;
+  }
+  balls = balls.filter(b => b.y < H + 3 * R);   // 画面の下まで落ちたら消す
+  for (let it = 0; it < 4; it++) {
+    for (let i = 0; i < balls.length; i++) {
+      const a = balls[i];
+      for (let j = i + 1; j < balls.length; j++) {
+        const b = balls[j];
+        const dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy, m = 2 * R;
+        if (d2 < m * m && d2 > .0001) {
+          const d = Math.sqrt(d2), o = (m - d) / 2, nx = dx / d, ny = dy / d;
+          a.x -= nx * o; a.y -= ny * o; b.x += nx * o; b.y += ny * o;
+        }
+      }
+    }
+    for (const b of balls) {   // 壁（下の角は丸い）。瓶の口より上には壁がないので、山になった分はふちからこぼれる
+      if (b.y <= RIM) { b.side = (b.x > JL - 14 && b.x < JR + 14) ? "in" : "out"; continue; }
+      if (b.side === "out") {   // 瓶の外側をすべり落ちる
+        if (b.x < W / 2) { if (b.x > JL - 14 - R) b.x = JL - 14 - R; } else if (b.x < JR + 14 + R) b.x = JR + 14 + R;
+        continue;
+      }
+      if (b.x < JL + R) b.x = JL + R;
+      if (b.x > JR - R) b.x = JR - R;
+      if (b.y > JB - R) b.y = JB - R;
+      for (const cxr of [JL + CORNER, JR - CORNER]) {
+        const cy = JB - CORNER;
+        if (b.y > cy && ((cxr < W / 2 && b.x < cxr) || (cxr > W / 2 && b.x > cxr))) {
+          const dx = b.x - cxr, dy = b.y - cy, d = Math.hypot(dx, dy), lim = CORNER - R;
+          if (d > lim) { b.x = cxr + dx / d * lim; b.y = cy + dy / d * lim; }
+        }
+      }
+    }
+  }
+}
+function rr(x, y, w, h, r) { cx.beginPath(); cx.roundRect(x, y, w, h, r); }
+function drawJar(back) {
+  if (back) {   // 瓶のうしろ（ガラスの影）
+    rr(JL - 14, JT - 18, JR - JL + 28, JB - JT + 32, [26, 26, CORNER + 10, CORNER + 10]);
+    cx.fillStyle = "rgba(200,235,255,.16)"; cx.fill();
+    return;
+  }
+  // ガラスのふち
+  rr(JL - 14, JT - 18, JR - JL + 28, JB - JT + 32, [26, 26, CORNER + 10, CORNER + 10]);
+  cx.lineWidth = 7; cx.strokeStyle = "rgba(255,255,255,.85)"; cx.stroke();
+  cx.lineWidth = 2; cx.strokeStyle = "rgba(120,170,210,.9)"; cx.stroke();
+  // 光の反射
+  cx.fillStyle = "rgba(255,255,255,.35)";
+  rr(JL + 2, JT + 10, 12, JB - JT - 70, 6); cx.fill();
+  rr(JR - 20, JT + 30, 6, 90, 3); cx.fill();
+  // ふたはなし（TikFinityの瓶のように口からこぼれる）
+  rr(JL - 18, RIM - 6, JR - JL + 36, 12, 6); cx.fillStyle = "rgba(255,255,255,.9)"; cx.fill();
+}
+function drawBall(b) {
+  cx.save(); cx.translate(b.x, b.y); cx.rotate(b.a);
+  const pop = Math.min(1, (performance.now() - b.born) / 250);
+  cx.scale(.6 + .4 * pop, .6 + .4 * pop);
+  if (b.img && b.img.complete && b.img.naturalWidth) {
+    cx.drawImage(b.img, -R * 1.15, -R * 1.15, R * 2.3, R * 2.3);
+  } else {   // 絵がまだ無いときの玉
+    cx.beginPath(); cx.arc(0, 0, R - 1, 0, 6.29);
+    cx.fillStyle = `hsl(${b.hue},80%,62%)`; cx.fill();
+    cx.lineWidth = 3; cx.strokeStyle = "rgba(255,255,255,.9)"; cx.stroke();
+  }
+  cx.restore();
+}
+function frame() {
+  step();
+  cx.clearRect(0, 0, W, H);
+  drawJar(true);
+  for (const b of balls) drawBall(b);
+  drawJar(false);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+async function poll() {
+  try {
+    const d = await ShizuLink.get("/api/jar");
+    if (d.seq < lastSeq) { balls = []; lastSeq = 0; }   // 新しい配信で0に戻った
+    coins = d.coins || 0;
+    for (const it of d.items) {
+      if (it.id <= lastSeq) continue;
+      const n = Math.min(it.n || 1, 30);
+      for (let k = 0; k < n; k++) setTimeout(() => drop(it.img, first), first ? 0 : k * 120);
+    }
+    lastSeq = d.seq; first = false;
+  } catch (e) { /* しづリンクが止まっている間はそのまま */ }
+}
+if (q.get("test")) {
+  setInterval(() => { for(let k=0;k<4;k++) drop(""); coins += Math.floor(Math.random() * 30) + 1; }, 400);
+} else {
+  poll(); setInterval(poll, 700);
+}
+</script>
+</body>
+</html>

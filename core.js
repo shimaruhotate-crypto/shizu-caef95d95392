@@ -1,5 +1,5 @@
 /* 配信ガチャ 共通部分
- * - TikFinity(アプリ版)の Event API (ws://127.0.0.1:21213/) からギフトを受け取る
+ * - ギフトは しづリンク(自作)から ntfy の合言葉チャンネル経由で受け取る(TikFinityは使わない 2026-12-15)
  * - 操作パネル(controller.html)の設定を localStorage + BroadcastChannel で受け取る
  * - 重み付き抽選、順番待ち、効果音(WebAudioで生成)、1つの時計で毎コマ描画
  */
@@ -335,7 +335,8 @@
           let body = null; try { body = JSON.parse(d.message); } catch (e) { body = null; }
           if (!body) { try { const q = new URLSearchParams(d.message); if ([...q.keys()].length) body = Object.fromEntries(q); } catch (e) {} }
           if (body && ['settings', 'test', 'clear'].includes(body.type)) { handle(body); return; }
-          // TikFinity の Webhook から:アドレスの ?title=nozoki(または camera)でどのガチャかを決める
+          // しづリンク(自作。LIVE Studio用起動.bat)から:タイトル nozoki / camera でどのガチャかを決める
+          // (TikFinityのWebhookの ?title= も同じ形なので、そのまま受け取れる)
           const title = String(d.title || '').trim().toLowerCase();
           const g = normalizeGift(body || {});
           const key = 'w' + (d.id || '');
@@ -343,8 +344,8 @@
           if (title) { if (title !== def.id) return; }
           else { const c = cfg(); if (!c.gift || !giftMatches(c.gift, g)) return; }
           if (!cfg().enabled) return;
-          try { localStorage.setItem('shizu-gacha-webhook-mode', '1'); } catch (e) {}
-          enqueue(null, g.nickname || '');
+          const n = Math.min(20, g.repeatCount || 1);
+          for (let i = 0; i < n; i++) enqueue(null, g.nickname || '');
         };
         es.onerror = () => { try { es.close(); } catch (e) {} setTimeout(open, 5000); };
       }
@@ -363,16 +364,7 @@
     window.addEventListener('storage', checkStore);
     setInterval(checkStore, 700);   // 通知が来ない環境のための見回り
 
-    // ---- TikFinity からギフトを受け取る
-    connectTikFinity(settings.tikfinityPort, (g) => {
-      // TikFinityのWebhookで回ったことがあるなら、直接の受け取りは使わない(二重に回らないように)
-      try { if (localStorage.getItem('shizu-gacha-webhook-mode') === '1') return; } catch (e) {}
-      const c = cfg();
-      if (!c.enabled || !c.gift) return;
-      if (!giftMatches(c.gift, g)) return;
-      const n = Math.min(20, g.repeatCount);
-      for (let i = 0; i < n; i++) enqueue(null, g.nickname);
-    });
+    // ギフトは しづリンク → ntfy で受け取る(上)。TikFinityには直接つながない(2026-12-15 本人「TikFinityのやってることを全部自作で」)
   }
 
   // ---------------------------------------------------------------- TikFinity Event API

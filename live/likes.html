@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>いいねバー</title>
+<style>
+  /* TikFinityのいいね目標バーとほぼ同じ見た目（色・斜め・大きさ） */
+  html, body { margin: 0; background: transparent; overflow: hidden; font-family: "Segoe UI", "Meiryo", sans-serif; }
+  .goal { width: calc(100vw - 60px); margin-left: 15px; transform: skew(-15deg); }
+  .bar-wrap { background: rgb(30,123,146); padding: 10px; height: max(30px, calc(2.5em + 20px)); box-sizing: border-box; font-size: 24px; }
+  .bar { position: relative; width: 100%; height: 100%; background: rgb(44,178,212); overflow: hidden; }
+  .fill { height: 100%; width: 0%; background: rgb(212,44,101); transition: width .6s ease-out; }
+  .pct { position: absolute; top: 50%; width: 100%; text-align: center; color: #fff; font-weight: 700; font-size: 1em;
+         transform: translateY(-50%) skew(15deg); }
+  .label { display: table; background: rgb(30,123,146); color: #fff; padding: 12px 30px 5px 20px; white-space: nowrap; font-size: 24px; }
+  .label span { display: inline-block; transform: skew(15deg); }
+  .pop .fill { background: rgb(255,214,64); }
+</style>
+</head>
+<body>
+<div class="goal" id="goal">
+  <div class="bar-wrap"><div class="bar"><div class="fill" id="fill"></div><div class="pct" id="pct">0%</div></div></div>
+  <div class="label"><span id="txt">あと10,000いいねで</span></div>
+</div>
+<script src="link.js?v=1"></script>
+<script>
+// LIVE Studioの「リンク」用(OBS用は しづリンクの /overlay/likes)
+// しづリンクの合計いいねを読んで、1万ごとに次の目標（2万、3万…）へ進む
+// 下の文字は「あと○いいねで大量TNT」のように、目標で起きる効果を出す（エリアの表で変わる 2026-12-14）
+const fmt = n => n.toLocaleString("ja-JP");
+let lastGoal = 0;
+async function tick() {
+  try {
+    const d = await ShizuLink.get("/api/likes");
+    const step = d.step || 10000, likes = d.likes || 0;
+    const goal = (Math.floor(likes / step) + 1) * step;
+    const p = Math.max(0, Math.min(1, (likes - (goal - step)) / step));
+    if (lastGoal && goal > lastGoal) {            // 目標に届いた瞬間だけ少し光らせる
+      const g = document.getElementById("goal");
+      g.classList.add("pop"); setTimeout(() => g.classList.remove("pop"), 1500);
+    }
+    lastGoal = goal;
+    document.getElementById("fill").style.width = (p * 100).toFixed(1) + "%";
+    document.getElementById("pct").textContent = Math.floor(p * 100) + "%";
+    const eff = d.effect || "";
+    document.getElementById("txt").textContent = eff
+      ? "あと" + fmt(goal - likes) + "いいねで " + eff
+      : "いいね " + fmt(likes) + " / " + fmt(goal);
+  } catch (e) { /* しづリンクが止まっている間は前の表示のまま */ }
+}
+tick(); setInterval(tick, 500);
+</script>
+</body>
+</html>

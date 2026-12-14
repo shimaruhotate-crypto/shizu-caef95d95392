@@ -19,7 +19,7 @@ window.ShizuLink = (function () {
   async function ok(b) {
     try {
       const c = new AbortController(); const t = setTimeout(() => c.abort(), 2500);
-      const r = await fetch(b + '/api/likes', { cache: 'no-store', signal: c.signal });
+      const r = await fetch(b + '/api/jar', { cache: 'no-store', signal: c.signal });
       clearTimeout(t); return r.ok;
     } catch (e) { return false; }
   }

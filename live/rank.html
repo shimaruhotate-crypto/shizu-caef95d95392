@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>妨害王・救済王</title>
+<!--
+  LIVE Studio(TikTok公式ゲーム)の「リンク」用。幅600 × 高さ420。OBSの rank.html と同じ見た目で、±1WINのバーはなし(公式ゲームにWINはない)。
+  アドレスの ?game= でゲームを選ぶ(ゲームごとに妨害・救済のギフトが違う。分け方はギフト表の色:灰/白=妨害・ピンク=救済、特殊は数えない)。
+    egg=卵(Goose Egg Rush) / pvz=植物vsゾンビ / farm=農場 / props=Props Avalanche / backrooms=Backrooms / hay=干し草 / leaf=落ち葉
+  しづリンク(LIVE Studio用起動.bat)の /api/gifters を2秒ごとに読む。?demo=1 で見本。
+  フォント：Zen Maru Gothic（SIL Open Font License）
+-->
+<style>
+@font-face { font-family: "ShizuCard"; src: url("font/ZenMaruGothic-Black.ttf"); font-weight: 900; }
+@font-face { font-family: "ShizuCard"; src: url("font/ZenMaruGothic-Bold.ttf"); font-weight: 700; }
+html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+body { width: 600px; height: 420px; font-family: "ShizuCard", sans-serif; }
+.wrap { display: flex; gap: 12px; width: 600px; height: 420px; }
+.col { flex: 1 1 0; box-sizing: border-box; border: 4px solid rgba(255,255,255,0.9); border-radius: 20px;
+  padding: 16px 14px 14px; display: flex; flex-direction: column; min-width: 0; }
+.bougai { background: rgba(150,153,173,0.94); }
+.kyusai { background: rgba(220,110,150,0.92); }
+.head { display: flex; align-items: center; justify-content: space-between; }
+.ttl { font-weight: 900; font-size: 38px; line-height: 1; color: #111; paint-order: stroke fill; -webkit-text-stroke: 7px #fff; white-space: nowrap; }
+.chip { font-weight: 900; font-size: 20px; line-height: 1; padding: 5px 10px 6px; border-radius: 999px; background: #fff; white-space: nowrap; }
+.bougai .chip { color: #5b5f78; } .kyusai .chip { color: #c2456f; }
+ol { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; justify-content: space-between; flex: 1 1 auto; }
+li { display: flex; align-items: center; gap: 8px; min-width: 0; height: 56px; }
+.rk { flex: 0 0 auto; font-weight: 900; font-size: 20px; line-height: 1; width: 50px; text-align: center; padding: 7px 0 8px; border-radius: 10px; background: rgba(255,255,255,0.9); color: #333; }
+li:first-child .rk { background: #ffd65a; color: #6b4a00; }
+.nm { flex: 1 1 auto; min-width: 0; font-weight: 900; font-size: 26px; line-height: 1.1; color: #111; paint-order: stroke fill; -webkit-text-stroke: 6px #fff;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 3px 4px; }
+li:first-child .nm { font-size: 30px; }
+.empty .nm { color: rgba(0,0,0,0.35); -webkit-text-stroke: 0; }
+.bar { margin-bottom: 14px; }
+.btxt { font-weight: 900; color: #111; paint-order: stroke fill; -webkit-text-stroke: 5px #fff; white-space: nowrap; }
+.btxt b { font-size: 22px; } .btxt { display:flex; justify-content:space-between; align-items:baseline; gap: 8px; }
+.cnt { display: block; text-align: right; margin-top: 4px; font-size: 16px !important; font-weight: 700; font-size: 16px; line-height: 1; color: #111; paint-order: stroke fill; -webkit-text-stroke: 4px #fff; font-variant-numeric: tabular-nums; }
+.track { height: 18px; border-radius: 999px; background: rgba(0,0,0,0.25); border: 2px solid #fff; margin-top: 4px; overflow: hidden; }
+.fill { height: 100%; width: 0; border-radius: 999px; transition: width .6s cubic-bezier(.2,.8,.2,1); }
+.bougai .fill { background: linear-gradient(90deg, #ff4d4d, #d10000); }
+.bougai .btxt b { color: #e00000; font-size: 24px; -webkit-text-stroke: 6px #fff; }
+.bougai .track { background: rgba(80,0,0,0.35); } .kyusai .fill { background: #fff; }
+.near .btxt b { color: #c00; }
+.bougai.near .fill { animation: pulse 0.8s ease-in-out infinite alternate; }
+@keyframes pulse { from { filter: brightness(1); } to { filter: brightness(1.45); } }
+.kyusai.near .btxt b { color: #a0004a; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="col bougai" id="b"><div class="head"><div class="ttl">妨害王</div></div><ol></ol></div>
+  <div class="col kyusai" id="k"><div class="head"><div class="ttl">救済王</div></div><ol></ol></div>
+</div>
+<script src="link.js?v=2"></script>
+<script>
+// ギフト表(Canva)・流れる帯の色から書き写した、ゲームごとの妨害(B)・救済(K) (2026-12-15)
+const GAMES = {
+  egg: { B: ['Blue Lightning','Yellow Lightning','Red Lightning','Banana Peel','Traffic Cone','Energy Capsule','Energy Drop','Power Chip','Scroll','Health Potion','Iron Anchor'],
+         K: ['Magic Feather','Mushroom','Wooden Box','Bell','Pull Rod','Mystery Box','Magic Potion','Beacon'] },
+  pvz: { B: ['Yellow Lightning','Red Lightning','Banana Peel','Traffic Cone','Mushroom','Energy Capsule','Energy Drop','Power Chip','Gear','Scroll','Pull Rod','Mystery Box','Magic Potion'],
+         K: ['Blue Lightning','Magic Feather','Wooden Box','Bell','Health Potion','Iron Anchor','Beacon'] },
+  farm: { B: ['Yellow Lightning','Red Lightning','Magic Feather','Mushroom','Energy Capsule','Energy Drop','Power Chip','Gear','Pull Rod','Iron Anchor','Magic Potion','Summoning Horn'],
+          K: ['Blue Lightning','Banana Peel','Traffic Cone','Wooden Box','Scroll','Bell','Mystery Box','Rotary Backpack'] },
+  props: { B: ['Blue Lightning','Banana Peel','Mushroom','Energy Capsule','Power Chip','Beacon','Rotary Backpack'],
+           K: ['Magic Feather','Wooden Box','Magic Potion','Summoning Horn'] },
+  backrooms: { B: ['Yellow Lightning','Red Lightning','Banana Peel','Traffic Cone','Energy Capsule','Gear','Scroll','Pull Rod','Iron Anchor','Beacon'],
+               K: ['Blue Lightning','Magic Feather','Mushroom','Energy Drop','Power Chip','Wooden Box','Bell','Health Potion','Magic Potion'] },
+  hay: { B: ['Blue Lightning','Yellow Lightning','Magic Feather','Mushroom','Energy Capsule','Power Chip','Gear','Scroll','Health Potion','Mystery Box','Magic Potion','Summoning Horn'],
+         K: ['Banana Peel','Energy Drop','Wooden Box','Bell','Pull Rod','Iron Anchor','Beacon','Rotary Backpack'] },
+  leaf: { B: ['Blue Lightning','Banana Peel','Mushroom','Traffic Cone','Energy Drop','Wooden Box','Gear','Bell','Health Potion','Mystery Box','Magic Potion'],
+          K: ['Yellow Lightning','Magic Feather','Energy Capsule','Power Chip','Scroll','Iron Anchor','Summoning Horn'] },
+};
+// ギフトの番号(TikTokのID)。名前が日本語で届いても数えられるように
+const IDS = { 59313:'Red Lightning',59511:'Blue Lightning',59512:'Yellow Lightning',59314:'Banana Peel',1354579:'Magic Feather',59315:'Traffic Cone',
+  1354581:'Mushroom',59316:'Energy Capsule',1354583:'Energy Drop',59317:'Power Chip',1354584:'Wooden Box',1354585:'Gear',59318:'Scroll',1354586:'Bell',
+  59319:'Health Potion',1354589:'Pull Rod',59320:'Mystery Box',1354590:'Iron Anchor',59321:'Magic Potion',1354592:'Beacon',59322:'Summoning Horn',1354593:'Rotary Backpack' };
+const q = new URLSearchParams(location.search);
+const G = GAMES[q.get('game')] || null;
+const norm = s => String(s || '').normalize('NFKC').trim().toLowerCase();
+const KIND = {};
+if (G) { for (const n of G.B) KIND[norm(n)] = 'B'; for (const n of G.K) KIND[norm(n)] = 'K'; }
+function kindOf(key) { const k = norm(key); return KIND[k] || KIND[norm(IDS[key] || '')] || ''; }
+function draw(el, names) {
+  const ol = el.querySelector('ol'); ol.innerHTML = '';
+  for (let i = 0; i < 5; i++) {
+    const li = document.createElement('li'); const nm = names[i];
+    if (!nm) li.className = 'empty';
+    li.innerHTML = '<div class="rk">' + (i + 1) + '位</div><div class="nm"></div>';
+    li.querySelector('.nm').textContent = nm || 'まだいません';
+    ol.appendChild(li);
+  }
+}
+function topOf(users, want) {
+  const arr = [];
+  for (const id in users) {
+    const u = users[id]; let c = 0;
+    for (const g in (u.g || {})) if (kindOf(g) === want) c += u.g[g];
+    if (c > 0) arr.push([u.nick || id, c, u.t || 0]);
+  }
+  arr.sort((a, b) => b[1] - a[1] || a[2] - b[2]);
+  return arr.slice(0, 5).map(a => a[0]);
+}
+function apply(users) {
+  draw(document.getElementById('b'), topOf(users, 'B'));
+  draw(document.getElementById('k'), topOf(users, 'K'));
+}
+if (q.get('demo')) {
+  document.getElementById('b').querySelector('ol').innerHTML = '';
+  draw(document.getElementById('b'), ['つきみだんご', 'ゆるふわ観測隊のみなさん大集合', 'ぴよ', 'みかん', 'たろう']);
+  draw(document.getElementById('k'), ['しろくま', 'なな']);
+} else {
+  apply({});
+  if (!G) document.querySelector('.wrap').insertAdjacentHTML('beforeend', '<div style="position:absolute;left:0;bottom:0;background:#000c;color:#fff;font:16px sans-serif;padding:4px 8px">アドレスに ?game= がありません</div>');
+  const tick = () => ShizuLink.get('/api/gifters').then(d => apply(d.users || {})).catch(() => {});
+  tick(); setInterval(tick, 2000);
+}
+</script>
+</body>
+</html>

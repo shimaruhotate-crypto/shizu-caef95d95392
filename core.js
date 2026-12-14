@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const STORE_KEY = 'shizu-gacha-settings-livestudio-v1';
+  const STORE_KEY = 'shizu-gacha-settings-livestudio-v2'; // 2026-12-15 1/499ガチャに変えたので、前の保存は使わない
   const CHANNEL = 'shizu-gacha';
 
   // LIVE Studio用:OBSの操作パネルが無くても動くよう、今のOBSの設定(2026-12-05時点)を最初から入れてある
@@ -14,7 +14,7 @@
     volume: 0.6,
     tikfinityPort: 21213,
     gachas: {
-      nozoki: { enabled: true, gift: 'ゲームコントローラー', outcomes: { miss: 84, near: 15, hit: 1 } },
+      nozoki: { enabled: true, gift: 'ゲームコントローラー', outcomes: { miss: 423, near: 75, hit: 1 } }, // 1/499ガチャ:当たり(即耐久)は499回に1回。おしいは演出だけ
       tsuki: { enabled: false, gift: '', outcomes: { miss: 84, near: 15, hit: 1 } },
       camera: { enabled: true, gift: 'Flying Jets', dim: true, outcomes: { hazure: 60, atari: 30, ootari: 9, premium: 1 } },
     },
@@ -329,7 +329,22 @@
       let es = null;
       function open() {
         try { es = new EventSource('https://ntfy.sh/' + TOPIC + '/sse?since=' + Math.floor(Date.now() / 1000)); } catch (e) { setTimeout(open, 5000); return; }
-        es.onmessage = (ev) => { try { const d = JSON.parse(ev.data); if (d.event === 'message') handle(JSON.parse(d.message)); } catch (e) {} };
+        es.onmessage = (ev) => {
+          let d; try { d = JSON.parse(ev.data); } catch (e) { return; }
+          if (d.event !== 'message') return;
+          let body = null; try { body = JSON.parse(d.message); } catch (e) { body = null; }
+          if (!body) { try { const q = new URLSearchParams(d.message); if ([...q.keys()].length) body = Object.fromEntries(q); } catch (e) {} }
+          if (body && ['settings', 'test', 'clear'].includes(body.type)) { handle(body); return; }
+          // TikFinity の Webhook から:アドレスの ?title=nozoki(または camera)でどのガチャかを決める
+          const title = String(d.title || '').trim().toLowerCase();
+          const g = normalizeGift(body || {});
+          const key = 'w' + (d.id || '');
+          if (done.has(key)) return; done.add(key);
+          if (title) { if (title !== def.id) return; }
+          else { const c = cfg(); if (!c.gift || !giftMatches(c.gift, g)) return; }
+          if (!cfg().enabled) return;
+          enqueue(null, g.nickname || '');
+        };
         es.onerror = () => { try { es.close(); } catch (e) {} setTimeout(open, 5000); };
       }
       open();

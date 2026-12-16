@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>妨害2倍・救済2倍（LIVE Studio用）</title>
+<!-- 2026-12-16 本人「妨害2倍タイムのところにギフトはいらない」→ 絵を外して文字だけ -->
 <!--
   OBSのブラウザソース 幅1080 × 高さ1920（縦の配信画面と同じ大きさ。ガチャ③カメラと同じ置き方：x656.25 y0 倍率0.5625）
   しづリンク(http://127.0.0.1:8787/api/mode)を0.5秒ごとに読んで、2倍が始まったら自動で出す。
@@ -19,21 +20,20 @@
 html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
 body { width: 1080px; height: 1920px; position: relative; font-family: "ShizuCard", sans-serif; }
 .card { position: absolute; box-sizing: border-box; border: 6px solid rgba(255,255,255,0.95); border-radius: 28px;
-  display: flex; align-items: center; gap: 18px; opacity: 0; will-change: transform, opacity; }
+  display: flex; align-items: center; justify-content: center; text-align: center; gap: 18px; opacity: 0; will-change: transform, opacity; }
 .jama { background: rgba(150,153,173,0.95); }
 .kyuusai { background: rgba(220,110,150,0.93); }
 .t, .s, .n { color: #111; paint-order: stroke fill; -webkit-text-stroke: 9px #fff; white-space: nowrap; line-height: 1; }
 /* 始まったときの大きい表示 */
 #big { width: 920px; height: 270px; padding: 0 30px 0 22px; }
-#big img { width: 210px; height: 210px; object-fit: contain; flex: 0 0 auto; }
 #big .t { font-weight: 900; font-size: 128px; letter-spacing: 0.01em; }
 #big .s { font-weight: 700; font-size: 40px; margin-top: 12px; -webkit-text-stroke: 7px #fff; }
 /* 2倍の間の札 */
 #badge { width: 440px; height: 128px; padding: 0 20px 0 12px; gap: 12px; }
-#badge img { width: 104px; height: 104px; object-fit: contain; flex: 0 0 auto; }
-#badge .t { font-weight: 900; font-size: 52px; }
-#badge .n { font-weight: 900; font-size: 40px; margin-top: 6px; -webkit-text-stroke: 7px #fff; font-variant-numeric: tabular-nums; }
-#badge .n b { font-size: 26px; margin-right: 6px; }
+#badge > div { display: flex; align-items: baseline; gap: 18px; }
+#badge .t { font-weight: 900; font-size: 46px; }
+#badge .n { font-weight: 900; font-size: 72px; -webkit-text-stroke: 9px #fff; font-variant-numeric: tabular-nums; }
+#badge .n b { font-size: 28px; margin-right: 6px; -webkit-text-stroke: 6px #fff; }
 #badge.glow { animation: glow .9s ease-out 2; }
 #badge.last { animation: blink 1s steps(2, start) infinite; }
 @keyframes glow { 0% { box-shadow: 0 0 0 0 rgba(255,255,255,.95); transform: scale(1.08); } 100% { box-shadow: 0 0 0 36px rgba(255,255,255,0); transform: scale(1); } }
@@ -42,8 +42,8 @@ body { width: 1080px; height: 1920px; position: relative; font-family: "ShizuCar
 </style>
 </head>
 <body>
-<div id="big" class="card"><img><div><div class="t"></div><div class="s"></div></div></div>
-<div id="badge" class="card"><img><div><div class="t"></div><div class="n"><b>残り</b><span></span></div></div></div>
+<div id="big" class="card"><div><div class="t"></div><div class="s"></div></div></div>
+<div id="badge" class="card"><div><div class="t"></div><div class="n"><b>残り</b><span></span></div></div></div>
 <div id="ext">延長！</div>
 <script src="link.js?v=3"></script>
 <script>
@@ -62,7 +62,6 @@ let cur = "", lastLeft = 0, busy = null;
 const mmss = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 function fill(el, k) {
   el.className = "card " + k;
-  el.querySelector("img").src = INFO[k].img;
   el.querySelector(".t").textContent = INFO[k].name + (el === big ? "！" : "");
   const s = el.querySelector(".s"); if (s) s.textContent = INFO[k].sub;
 }

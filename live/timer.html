@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>制限時間タイマー</title>
+<!--
+  制限時間タイマー(2026-12-16)。LIVE Studioの「リンク」・OBSのブラウザソースで使う。大きさ 幅500 × 高さ150
+  しづリンクの /api/timer を読むだけ。操作はしづリンクの /timer (PC・スマホ)
+  ・カウントダウン：残り1分から枠が赤く点滅、0で「終了！」
+  ・カウントアップ：経過時間
+  ?demo=down / up … 見本(しづリンクなしで動く)
+  フォント：Zen Maru Gothic（SIL Open Font License）
+-->
+<style>
+@font-face { font-family: "ShizuCard"; src: url("font/ZenMaruGothic-Black.ttf"); font-weight: 900; }
+@font-face { font-family: "ShizuCard"; src: url("font/ZenMaruGothic-Bold.ttf"); font-weight: 700; }
+html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+body { width: 500px; height: 150px; font-family: "ShizuCard", sans-serif; }
+#c { position: absolute; left: 6px; top: 6px; width: 488px; height: 138px; box-sizing: border-box;
+  border: 6px solid rgba(255,255,255,.95); border-radius: 28px; background: rgba(150,153,173,.95);
+  display: flex; align-items: center; justify-content: center; gap: 16px; opacity: 0; transition: opacity .4s; }
+#c.show { opacity: 1; }
+.l, .v { color: #111; paint-order: stroke fill; white-space: nowrap; line-height: 1; }
+.l { font-weight: 700; font-size: 34px; -webkit-text-stroke: 7px #fff; writing-mode: vertical-rl; letter-spacing: .02em; }
+.v { font-weight: 900; font-size: 92px; -webkit-text-stroke: 10px #fff; font-variant-numeric: tabular-nums; }
+#c.paused .v { opacity: .55; }
+#c.last { animation: blink 1s steps(2, start) infinite; }
+#c.done { background: rgba(224,80,80,.95); animation: pop .6s ease-out; }
+@keyframes blink { 50% { border-color: #ff3b3b; } }
+@keyframes pop { 0% { transform: scale(1.12); } 100% { transform: scale(1); } }
+</style>
+</head>
+<body>
+<div id="c"><div class="l"></div><div class="v">--:--</div></div>
+<script src="link.js?v=3"></script>
+<script>
+const q = new URLSearchParams(location.search);
+const c = document.getElementById("c"), L = c.querySelector(".l"), V = c.querySelector(".v");
+const fmt = s => { const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return (h ? h + ":" + String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0"); };
+function apply(d) {
+  c.classList.add("show");
+  const down = d.dir === "down";
+  L.textContent = d.label || (down ? "残り" : "経過");
+  V.textContent = d.done ? "終了！" : fmt(d.value);
+  V.style.fontSize = (d.done || d.value >= 3600) ? "80px" : "92px";
+  c.classList.toggle("done", !!d.done);
+  c.classList.toggle("last", down && !d.done && d.running && d.value <= 60);
+  c.classList.toggle("paused", !d.running && !d.done);
+}
+const demo = q.get("demo");
+if (demo) {
+  let v = demo === "down" ? 75 : 0;
+  setInterval(() => { v = demo === "down" ? Math.max(0, v - 1) : v + 1;
+    apply({ dir: demo, value: v, running: true, done: demo === "down" && v === 0 }); }, 1000);
+  apply({ dir: demo, value: v, running: true });
+} else {
+  async function tick() { try { apply(await ShizuLink.get("/api/timer")); } catch (e) {} }
+  tick(); setInterval(tick, 500);
+}
+</script>
+</body>
+</html>

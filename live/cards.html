@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ギフト表 右下カード（LIVE Studio用）</title>
+<!--
+  OBSのブラウザソースで使う、ゲーム画面の真下に流れるカード。
+  OBSのブラウザソースの大きさは 幅700 × 高さ150（左の90はカードが入ってくるときの余白。カード本体は右の600）
+  ?theme=a  … 表とおそろい（マスと同じ色のカード）
+  ?theme=b  … 夜空の観測カード（紺のカード＋金のふち）
+  ?mode=umetate / build / sand / td / goose  … どの表のカードを出すか
+  ?stay=3.2  … 1枚を見せる秒数
+  フォント：Zen Maru Gothic（SIL Open Font License）
+-->
+<style>
+@font-face { font-family: "ShizuCard"; src: url("font/ZenMaruGothic-Black.ttf"); font-weight: 900; }
+@font-face { font-family: "ShizuCard"; src: url("font/ZenMaruGothic-Bold.ttf"); font-weight: 700; }
+html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+body { width: 700px; height: 150px; font-family: "ShizuCard", sans-serif; }
+#stage { position: absolute; left: 90px; top: 0; width: 600px; height: 150px; }
+.card {
+  position: absolute; left: 0; top: 0; width: 600px; height: 150px; box-sizing: border-box;
+  border-radius: 20px; display: flex; align-items: center; padding: 0 22px 0 12px; gap: 14px;
+  will-change: transform, opacity; opacity: 0;
+}
+.icon { flex: 0 0 126px; height: 126px; display: flex; align-items: center; justify-content: center; }
+.icon img { max-width: 126px; max-height: 126px; }
+.body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+.top { display: flex; align-items: center; gap: 10px; }
+.chip { position: absolute; top: 12px; right: 16px; }
+.chip { font-weight: 900; font-size: 20px; line-height: 1; padding: 5px 12px 6px; border-radius: 999px; white-space: nowrap; }
+.lead { font-weight: 900; font-size: 26px; line-height: 1; white-space: nowrap; margin-bottom: 6px; }
+.title { align-self: flex-start; font-weight: 900; font-size: 50px; line-height: 1.05; white-space: nowrap; letter-spacing: 0.01em; }
+.sub { align-self: flex-start; font-weight: 700; font-size: 23px; line-height: 1.22; margin-top: 4px; white-space: nowrap; }
+.small .title { font-size: 42px; }
+.small .sub { font-size: 20px; line-height: 1.15; margin-top: 2px; }
+.num { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; font-weight: 900; }
+.num b { font-size: 60px; letter-spacing: -0.02em; }
+.num i { font-style: normal; font-size: 26px; margin-top: 4px; }
+
+/* ---- A：表とおそろい ---- */
+.a .card { border: 4px solid rgba(255,255,255,0.9); }
+.a .card.kyusai { background: rgba(220,110,150,0.92); }
+.a .card.bougai { background: rgba(150,153,173,0.94); }
+.a .card.tokushu { background: rgba(255,184,80,0.94); }
+.a .card.batsu { background: rgba(58,42,92,0.94); }
+.a .card.shiro { background: rgba(255,255,255,0.94); border-color: #c9ccd8; }   /* 公式ゲームの妨害・特殊(表のマスと同じ白) */
+.a .title, .a .lead, .a .sub, .a .num {
+  color: #111; paint-order: stroke fill; -webkit-text-stroke: 7px #fff;
+}
+.a .sub { -webkit-text-stroke: 5px #fff; }
+.a .batsu .title, .a .batsu .lead, .a .batsu .num { color: #fff; -webkit-text-stroke: 7px #111; }
+.a .chip { background: #fff; }
+.a .kyusai .chip { color: #c2456f; }
+.a .bougai .chip { color: #5b5f78; }
+.a .tokushu .chip { color: #c97a00; }
+.a .batsu .chip { color: #3a2a5c; }
+.a .shiro .chip { background: #3a3d52; color: #fff; }
+
+/* ---- B：夜空の観測カード ---- */
+.b .card { background: rgba(24,32,74,0.93); border: 3px solid #d9c38a; box-shadow: inset 12px 0 0 var(--k); }
+.b .card { padding-left: 24px; }
+.b .card.kyusai { --k: #dc6e96; }
+.b .card.bougai { --k: #b9bdd0; }
+.b .card.tokushu { --k: #ffb850; }
+.b .card.batsu { --k: #e0505e; }
+.b .card.shiro { --k: #ffffff; }
+.b .title { color: #fff; }
+.batsu .title { font-size: 68px; }
+.b .lead { color: #d9c38a; }
+.b .sub { color: #e7e9f6; }
+.b .num { color: #fff; }
+.b .num i { color: #d9c38a; }
+.b .chip { background: var(--k); color: #18204a; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+// どの表に何のカードを出すか。icon は img フォルダの画像、num は絵の代わりに出す数字
+const SETS = {
+  umetate: [
+    { k: "kyusai",  chip: "救済", icon: "help2.png",     title: "救済2倍",       sub: "10分間、救済の効果が2倍" },
+    { k: "bougai",  chip: "妨害", icon: "jama2.png",     title: "妨害2倍",       sub: "10分間、妨害の効果が2倍" },
+    { k: "kyusai",  chip: "救済", icon: "kyugacha.png",  title: "救済ガチャ",     sub: "救済6種類からランダム<br>当たりで救済2倍5分" },
+    { k: "bougai",  chip: "妨害", icon: "jamagacha.png", title: "妨害ガチャ",     sub: "妨害6種類からランダム<br>当たりで妨害2倍5分" },
+    { k: "kyusai",  chip: "救済", icon: "dxkyu.png",     title: "豪華救済ガチャ", sub: "大演出6種類からランダム<br>当たりで救済2倍5分" },
+    { k: "bougai",  chip: "妨害", icon: "dxjama.png",    title: "豪華妨害ガチャ", sub: "大演出6種類からランダム<br>当たりで妨害2倍5分" },
+    { k: "tokushu", chip: "特殊", icon: "one100.png",    title: "1/100ガチャ",   sub: "当たりで −5WIN" },
+    { k: "tokushu", chip: "特殊", icon: "dopa.png",      title: "ドパガチャ",     sub: "当たり −5WIN／大当たり −10WIN<br>プレミア −10WIN＋妨害2倍10分" },
+    { k: "batsu",   chip: "罰ゲーム", num: ["−15", "WIN"], lead: "で終わったら", title: "激辛" },
+    { k: "batsu",   chip: "罰ゲーム", num: ["−30", "WIN"], lead: "で終わったら", title: "耐久" },
+    { k: "batsu",   chip: "罰ゲーム", num: ["−50", "WIN"], lead: "で終わったら", title: "ホラゲー" },
+    { k: "batsu",   chip: "罰ゲーム", num: ["3", "連勝"],  lead: "したら",     title: "激辛1つ消し" },
+  ],
+  // 家(建築)。Canvaの「建築」表の右下と同じ中身
+  build: [
+    { k: "kyusai",  chip: "救済", icon: "b_help2.png",     title: "救済2倍",     sub: "10分間、救済の効果が2倍<br>タイマー・WIN数も2倍" },
+    { k: "bougai",  chip: "妨害", icon: "b_jama2.png",     title: "妨害2倍",     sub: "10分間、妨害の効果が2倍<br>タイマー・WIN数も2倍" },
+    { k: "kyusai",  chip: "救済", icon: "https://p16-webcast.tiktokcdn.com/img/alisg/webcast-sg/resource/00063dbbcc2af199b51d388ae5e2c099.png~tplv-obj.webp", title: "救済ガチャ", sub: "お助け・ゴーレム・消防隊など全9種類<br>大工さん軍団・屋根完成はガチャだけ" },
+    { k: "bougai",  chip: "妨害", icon: "https://p16-webcast.tiktokcdn.com/img/alisg/webcast-sg/resource/86134d21ae64d559e525abcec9843686.png~tplv-obj.webp", title: "妨害ガチャ", sub: "クリーパー・TNT・火事など全11種類<br>隕石・竜巻・鳥かごはガチャだけ" },
+    { k: "kyusai",  chip: "救済", icon: "b_kyugacha.png",  title: "豪華救済ガチャ", sub: "お助け200・ゴーレムなど全8種類<br>大工さん軍団・屋根完成が出やすい" },
+    { k: "bougai",  chip: "妨害", icon: "b_jamagacha.png", title: "豪華妨害ガチャ", sub: "ガスト・TNT×15など全9種類<br>隕石・竜巻・鳥かごが出やすい" },
+    { k: "tokushu", chip: "特殊", icon: "one100.png",      title: "1/100ガチャ", sub: "当たりで −5WIN" },
+    { k: "tokushu", chip: "特殊", icon: "dopa.png",        title: "ドパガチャ",   sub: "当たり −5WIN／大当たり −10WIN<br>プレミア −10WIN＋妨害2倍10分" },
+    { k: "batsu",   chip: "罰ゲーム", num: ["−15", "WIN"], lead: "で終わったら", title: "激辛" },
+    { k: "batsu",   chip: "罰ゲーム", num: ["−30", "WIN"], lead: "で終わったら", title: "耐久" },
+    { k: "batsu",   chip: "罰ゲーム", num: ["−50", "WIN"], lead: "で終わったら", title: "ホラゲー" },
+    { k: "batsu",   chip: "罰ゲーム", num: ["3", "連勝"],  lead: "したら",     title: "激辛1つ消し" },
+  ],
+  // 砂壁。Canvaの「砂壁」表の右下と同じ中身
+  sand: [
+    { k: "bougai",  chip: "妨害", icon: "s_jamagacha.png", title: "妨害ガチャ",     sub: "−1〜3WIN・200列追加など<br>全8種類からランダム" },
+    { k: "bougai",  chip: "妨害", icon: "s_jamabai.png",   title: "妨害倍々ガチャ", sub: "800列から6割で倍々" },
+    { k: "kyusai",  chip: "救済", icon: "s_kyugacha.png",  title: "お助けガチャ",   sub: "+1〜3WIN・エンドラ・ウィザーなど<br>全8種類からランダム" },
+    { k: "kyusai",  chip: "救済", icon: "s_kyubai.png",    title: "お助け倍々ガチャ", sub: "800列から6割で倍々" },
+    { k: "tokushu", chip: "特殊", icon: "one100.png",      title: "1/100ガチャ",   sub: "当たりで −5WIN" },
+    { k: "tokushu", chip: "特殊", icon: "dopa.png",        title: "ドパガチャ",     small: true, sub: "当たり −5WIN＋砂200列<br>大当たり −10WIN＋砂400列<br>プレミア −10WIN＋妨害倍々ガチャ" },
+    { k: "batsu",   chip: "罰ゲーム", num: ["−15", "WIN"], lead: "で終わったら", title: "激辛" },
+    { k: "batsu",   chip: "罰ゲーム", num: ["−30", "WIN"], lead: "で終わったら", title: "耐久" },
+    { k: "batsu",   chip: "罰ゲーム", num: ["−50", "WIN"], lead: "で終わったら", title: "ホラゲー" },
+    { k: "batsu",   chip: "罰ゲーム", num: ["3", "連勝"],  lead: "したら",     title: "激辛1つ消し" },
+  ],
+  // タワーディフェンス（2026-12-14）
+  td: [
+    { k: "tokushu", chip: "ルール", num: ["1万", "個"], lead: "的が", title: "ごとに−1WIN" },
+    { k: "tokushu", chip: "ルール", num: ["0", "個"],  lead: "的が", title: "+1WIN" },
+    { k: "bougai",  chip: "妨害", icon: "https://p16-webcast.tiktokcdn.com/img/alisg/webcast-sg/resource/bcb3636b904fe6050d6a47efb1eafd2c.png~tplv-obj.webp", title: "ステージボス", sub: "ゴールに着くと的+1万（−1WIN）<br>弓で倒せば増えない" },
+    { k: "bougai",  chip: "妨害", icon: "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/71883933511237f7eaa1bf8cd12ed575~tplv-obj.webp", title: "中ボス", sub: "ゴールに着くと的+3万（−3WIN）<br>弓で倒せば増えない" },
+    { k: "bougai",  chip: "妨害", icon: "https://p16-webcast.tiktokcdn.com/img/maliva/webcast-va/resource/624084c8ba5a43f060313e3cc51e5179.png~tplv-obj.webp", title: "ラスボス", sub: "ゴールに着くと的+10万（−10WIN）<br>弓で倒せば増えない" },
+    { k: "bougai",  chip: "妨害", icon: "https://p16-webcast.tiktokcdn.com/img/alisg/webcast-sg/resource/fac01b1cc3a676a38e749959faca9fb2.png~tplv-obj.webp", title: "的 倍々ガチャ", sub: "的+200から、当たるたびに倍<br>最大+1万" },
+    { k: "kyusai",  chip: "救済", icon: "https://p16-webcast.tiktokcdn.com/img/alisg/webcast-sg/resource/733030ca95fe6f757533aec40bf2af3a.png~tplv-obj.webp", title: "的 倍々ガチャ", sub: "的−200から、当たるたびに倍<br>最大−1万" },
+    { k: "kyusai",  chip: "救済", icon: "b_help2.png",     title: "救済2倍",   sub: "10分間、救済の効果が2倍<br>タイマー・WIN数も2倍" },
+    { k: "bougai",  chip: "妨害", icon: "b_jama2.png",     title: "妨害2倍",   sub: "10分間、妨害の効果が2倍<br>タイマー・WIN数も2倍" },
+    { k: "tokushu", chip: "特殊", icon: "one100.png",      title: "1/100ガチャ", sub: "当たりで −5WIN" },
+    { k: "tokushu", chip: "特殊", icon: "dopa.png",        title: "ドパガチャ",   sub: "当たり −5WIN／大当たり −10WIN<br>プレミア −10WIN＋妨害2倍10分" },
+    { k: "batsu",   chip: "罰ゲーム", num: ["−15", "WIN"], lead: "で終わったら", title: "激辛" },
+    { k: "batsu",   chip: "罰ゲーム", num: ["−30", "WIN"], lead: "で終わったら", title: "耐久" },
+    { k: "batsu",   chip: "罰ゲーム", num: ["−50", "WIN"], lead: "で終わったら", title: "ホラゲー" },
+    { k: "batsu",   chip: "罰ゲーム", num: ["3", "連勝"],  lead: "したら",     title: "激辛1つ消し" },
+  ],
+  // 卵(Goose Egg Rush)。ギフトは全部上のギフト表。カードは説明がいるものだけ(2026-12-15 本人「カードの部分は説明文が必要な部分だけ」)
+  goose: [
+    { k: "shiro",  chip: "妨害", num: ["1万", "いいね"], lead: "ごとに", title: "妨害2倍", sub: "5分間、妨害の効果が2倍" },
+    { k: "shiro",  chip: "妨害", icon: "g_6007.png",    title: "妨害 倍々ガチャ",  sub: "卵+2,600から4割で倍々<br>最大32倍" },
+    { k: "kyusai",  chip: "救済", icon: "g_9465.png",    title: "救済 倍々ガチャ",  sub: "卵−2,600から4割で倍々<br>最大32倍" },
+    { k: "shiro",  chip: "妨害", icon: "g_11046.png",   title: "妨害 倍々ガチャ",  sub: "卵+6,000から6割で倍々<br>最大32倍" },
+    { k: "kyusai",  chip: "救済", icon: "g_6233.png",    title: "救済 倍々ガチャ",  sub: "卵−6,000から6割で倍々<br>最大32倍" },
+    { k: "shiro",  chip: "妨害", icon: "g_7529.png",    title: "妨害ガチャ",       sub: "悪魔・ブラックホール×5など<br>大当たり 卵+5万" },
+    { k: "kyusai",  chip: "救済", icon: "g_6862.png",    title: "救済ガチャ",       sub: "天使・レーザーメカ×2など<br>大当たり 卵−5万" },
+    { k: "shiro", chip: "特殊", icon: "one100.png",    title: "1/499ガチャ",      sub: "当たりで即耐久" },
+    { k: "batsu",   chip: "罰ゲーム", num: ["10万", "個"],  lead: "卵が", title: "ごとにスクワット5回" },
+    { k: "batsu",   chip: "罰ゲーム", num: ["100万", "個"], lead: "卵が", title: "ホラゲー" },
+  ],
+};
+// しづリンクのエリア名 → カードの組
+const AREA_SET = { umetate: "umetate", ie: "build", sandwall: "sand", td: "td", goose: "goose" };
+const q = new URLSearchParams(location.search);
+const theme = q.get("theme") === "b" ? "b" : "a";
+const fixedMode = SETS[q.get("mode")] ? q.get("mode") : null;   // ?mode= を付けたら固定
+let mode = fixedMode || "goose";   // LIVE Studio用：何も付けなければ卵
+const STAY = parseFloat(q.get("stay") || "3.2") * 1000;   // 1枚を見せる時間
+const MOVE = 600;                                          // 出入りの時間
+document.body.className = theme;
+const stage = document.getElementById("stage");
+
+function make(c) {
+  const el = document.createElement("div");
+  el.className = "card " + c.k + (c.small ? " small" : "");
+  const left = c.icon
+    ? `<div class="icon"><img src="${/^https?:/.test(c.icon) ? c.icon : "img/" + c.icon}"></div>`
+    : `<div class="icon num"><b${c.num[0].length > 3 ? ' style="font-size:44px"' : ""}>${c.num[0]}</b><i>${c.num[1]}</i></div>`;
+  const top = `<span class="chip">${c.chip}</span>` + (c.lead ? `<div class="top"><span class="lead">${c.lead}</span></div>` : "");
+  el.innerHTML = left + `<div class="body">${top}<div class="title">${c.title}</div>${c.sub ? `<div class="sub">${c.sub}</div>` : ""}</div>`;
+  stage.appendChild(el);
+  // 文字が枠からはみ出す時だけ、その行を縮める（切れないように）
+  el.querySelectorAll(".title, .sub").forEach(t => {
+    const chip = el.querySelector(".chip");
+    // 見出しは右上の札とぶつからない幅まで
+    const max = el.querySelector(".body").clientWidth - (t.classList.contains("title") && !c.lead ? chip.offsetWidth + 14 : 0);
+    if (t.scrollWidth > max) t.style.fontSize = (parseFloat(getComputedStyle(t).fontSize) * max / t.scrollWidth) + "px";
+  });
+  return el;
+}
+let cards = SETS[mode].map(make);
+function setMode(m) {   // エリアが変わったらカードを入れ替えて1枚目から
+  if (m === mode) return;
+  mode = m;
+  stage.innerHTML = "";
+  cards = m ? SETS[m].map(make) : [];
+  start = null;
+}
+// しづリンク(http://127.0.0.1:8787)から今いるエリアを読む。読めない時は今の組のまま
+if (false) {   // LIVE Studio用：しづリンクのエリアは読まない
+  const poll = () => fetch("http://127.0.0.1:8787/api/area", { cache: "no-store" })
+    .then(r => r.json()).then(d => { if (d.area) setMode(AREA_SET[d.area] || null); }).catch(() => {});
+  poll(); setInterval(poll, 2000);
+}
+
+// 1つの時計で全部の位置を毎コマ計算する（カクつかない）。
+// 前のカードが右へ抜けて消えてから、次のカードが左から入る（空の途中で切れて見えないよう、少しだけ動かして薄く出し入れ）
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+const easeIn = t => t * t * t;
+const SHIFT = 90;
+const CYCLE = STAY + MOVE;
+let start = null;
+window.__setTime = null;   // 見本を撮るとき用
+function frame(now) {
+  if (start === null) start = now;
+  const t = window.__setTime !== null ? window.__setTime : now - start;
+  if (!cards.length) { if (window.__setTime === null) requestAnimationFrame(frame); return; }
+  const i = Math.floor(t / CYCLE) % cards.length;
+  const p = t % CYCLE;
+  const half = MOVE / 2;
+  cards.forEach((c, n) => {
+    let x = 0, o = 0;
+    if (n === i) {
+      if (p < half) { o = 0; }
+      else if (p < MOVE) { const k = easeOut((p - half) / half); x = -SHIFT * (1 - k); o = k; }
+      else { x = 0; o = 1; }
+    } else if (n === (i - 1 + cards.length) % cards.length && p < half) {
+      const k = easeIn(p / half); x = SHIFT * k; o = 1 - k;
+    }
+    c.style.transform = `translateX(${x}px)`;
+    c.style.opacity = o;
+  });
+  if (window.__setTime === null) requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+window.__render = t => { window.__setTime = t; frame(0); };
+</script>
+</body>
+</html>

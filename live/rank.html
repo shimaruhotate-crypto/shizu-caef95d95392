@@ -56,8 +56,13 @@ li:first-child .nm { font-size: 30px; }
 <script>
 // ギフト表(Canva)・流れる帯の色から書き写した、ゲームごとの妨害(B)・救済(K) (2026-12-15)
 const GAMES = {
-  egg: { B: ['Blue Lightning','Yellow Lightning','Red Lightning','Banana Peel','Traffic Cone','Energy Capsule','Energy Drop','Power Chip','Scroll','Health Potion','Iron Anchor'],
-         K: ['Magic Feather','Mushroom','Wooden Box','Bell','Pull Rod','Mystery Box','Magic Potion','Beacon'] },
+  // 卵：公式ギフト＋しづリンクで足したギフト(番号と名前の両方)。2026-12-16 ギフト表の作り直しに合わせた(悪魔降臨=妨害・ミニグース=救済)
+  egg: { B: ['Blue Lightning','Yellow Lightning','Red Lightning','Banana Peel','Traffic Cone','Energy Capsule','Energy Drop','Power Chip','Scroll','Iron Anchor','Magic Potion',
+             5660,'Hand Hearts',7168,'Money Gun',6646,'Leon the Kitten',6149,'Interstellar',6007,'Boxing Gloves',11046,'Galaxy',7529,'Mystery Firework',
+             7934,'Heart Me',6064,'GG',9947,'Friendship Necklace',1473095,'Rage Mode',5879,'Doughnut',5659,'Paper Crane',6104,'Cap',7015,'Umbrella'],
+         K: ['Magic Feather','Mushroom','Wooden Box','Bell','Health Potion','Pull Rod','Mystery Box','Beacon',
+             5585,'Confetti',11583,'DJ Glasses',5767,'Private Jet',6203,'Sunset Speedway',9465,'Fruit Friends',6233,'Travel with You',6862,'Cooper Flies Home',
+             8913,'Rosa',5658,'Perfume',5780,'Bouquet Flower',6097,'Little Crown'] },
   pvz: { B: ['Yellow Lightning','Red Lightning','Banana Peel','Traffic Cone','Mushroom','Energy Capsule','Energy Drop','Power Chip','Gear','Scroll','Pull Rod','Mystery Box','Magic Potion'],
          K: ['Blue Lightning','Magic Feather','Wooden Box','Bell','Health Potion','Iron Anchor','Beacon'] },
   farm: { B: ['Yellow Lightning','Red Lightning','Magic Feather','Mushroom','Energy Capsule','Energy Drop','Power Chip','Gear','Pull Rod','Iron Anchor','Magic Potion','Summoning Horn'],

@@ -378,6 +378,7 @@ ShizuGacha.createGacha({
     lampTiers(r, v).forEach((ti, i) => {                                      // レンズが光るたび、だんだん高く
       S.se('piko', { at: LAMP_AT[i], gain: 0.8, rate: 1 + 0.14 * ti });
       if (ti >= 2) S.se('kira1', { at: LAMP_AT[i] + 0.04, gain: 0.6 });
+      if (ti >= 1) S.se('p_step' + Math.min(4, ti), { at: LAMP_AT[i], gain: 0.45 });   // パチの保留変化(キュイン)
     });
     if (r === 'ootari' || r === 'premium') S.se('shakin', { at: PROMO, gain: 0.9 });   // レンズが金に上がる
     S.se('timpani', { at: CAM + 0.12, gain: 0.45, dur: SHUT - CAM - 0.12 });       // ドラムロール(カメラの絵が出たらすぐ)
@@ -389,6 +390,9 @@ ShizuGacha.createGacha({
       return;
     }
     S.se('jan', { at: CL, gain: 1 });
+    S.se('p_kyuin', { at: CL, gain: 0.8 });                                  // パチの確定音
+    S.se('p_doon', { at: CL + 0.02, gain: r === 'atari' ? 0.5 : 0.7 });
+    if (r !== 'atari') S.se('p_impact', { at: CL, gain: 0.6 });
     if (r === 'atari') {
       S.se('fanfare', { at: CL + 0.15, gain: 0.7 });
       S.se('kirakira', { at: CL + 0.2, gain: 0.6, dur: 2.5 });

@@ -144,6 +144,10 @@
       for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
       return new Promise((res) => c.decodeAudioData(u8.buffer, (buf) => { entry.bufs[k] = buf; res(); }, () => res()));
     }));
+    // 2026-12-16 パチの音(しづリンクの sounds\pachi)を「p_名前」で足す。しづリンクが動いていないときは鳴らないだけ
+    entry.ready = Promise.all([entry.ready, ...['spin','pi','reach','heart','kyuin','doon','impact','jajean','oshii','step1','step2','step3','step4','step5','fanfare']
+      .map((k) => fetch('http://127.0.0.1:8787/pachi_se/' + k + '.mp3').then((r) => (r.ok ? r.arrayBuffer() : null)).then((ab) => ab && new Promise((res) =>
+        c.decodeAudioData(ab, (buf) => { entry.bufs['p_' + k] = buf; res(); }, () => res()))).catch(() => {}))]);
     seBuffers.set(c, entry);
     return entry.ready;
   }

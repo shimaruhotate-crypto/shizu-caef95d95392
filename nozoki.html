@@ -143,16 +143,21 @@ ShizuGacha.createGacha({
       if (!i || ti < 0) return;
       S.se('piko', { at, gain: 0.8, rate: 1 + 0.14 * ti });                   // 色が上がるたび、だんだん高く
       if (ti >= 3) S.se('kira1', { at: at + 0.03, gain: 0.7 });
+      if (ti >= 2) S.se('p_step' + Math.min(4, ti), { at, gain: 0.45 });       // パチの保留変化(キュイン)
     });
     if (r === 'miss') S.se('chiin', { at: 0.75, gain: 0.9, dur: 1.0 });
     if (r === 'near') {
       S.se('timpani', { at: 0.85, gain: 0.45, dur: 0.6 });
+      S.se('p_heart', { at: 0.9, gain: 0.8 });                                 // ドキッ
       S.se('pafu', { at: 1.45, gain: 0.9 });                                  // プスッ
       S.se('shoge', { at: 1.55, gain: 0.8 });
     }
     if (r === 'hit') {
       S.se('timpani', { at: 0.45, gain: 0.45, dur: STOP - 0.45 });
+      S.se('p_heart', { at: STOP - 0.05, gain: 0.8 });                         // 一瞬止まってドキッ
       S.se('jan', { at: BURST, gain: 1 });
+      S.se('p_kyuin', { at: BURST, gain: 0.55 });                               // キュイン
+      S.se('p_doon', { at: BURST, gain: 0.4 });
       S.se('kiran', { at: BURST + 0.05, gain: 0.7 });
       S.se('kirakira', { at: BURST + 0.15, gain: 0.6, dur: 2.0 });
     }

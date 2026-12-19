@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>パチ演出v4（倍々・SDの顔3つのガチャ）</title>
+<!--
+  2026-12-19 v5  Blenderで作った立体の文字(あかずきんポップ・金赤銀)を足した。倍々は1段ごとに「継続」、止まると「終了」、大当たりは回る7(本人「A」)
+                ?full=1&y=上からの位置 で画面全体(1080×1920)用。熱いとき(大当たり・倍々の最大)は放射光が画面いっぱいに出る(本人「画面全体使っていい」)
+  2026-12-16 v4  枠と玉をなくし、図柄をSDの顔に、熱いときは本人の絵(立ち絵・一枚絵・スタンプ)のカットイン(本人「好きに使っていいよ」「通常の顔は却下」)
+  2026-12-16 v3  卵(LIVE Studio)とマイクラ(OBS)で共通のパチ演出。1080×520、背景は透明
+  しづリンクの /overlay/goose（卵）と /overlay/pachi（マイクラ）で同じファイル。?src=goose|pachi で変更可
+  ?demo=1 見本 / ?vol=0.7 音量 / ?mute=1 音なし
+
+  方向性(本人了承):「先バレ・一発告知型」をベースに、熱いときだけ「液晶全画面型」へ切り替える
+  v2 は「全部ダサい」と言われたので作り方を変えた:
+   - 文字・図柄・保留・枠は、パチンコの2Dデザインと同じ手順(面取り＋金属のグラデーションマップ＋縁取り＋光)で画像にしてある(gen/)
+   - 背景は光の筋・光の粒・七宝の柄＋本人の月を重ねたループ動画(gen/bg.py)
+   - いちばん上の「月柄」= 七宝(しっぽう)の金の柄の中に本人の月(OBSガチャの img/moon.png)。Claudeは絵を描いていない
+  文字: 激熱=衡山毛筆フォント / リーチ・ストップ=851チカラヅヨク / 結果=Noto Sans CJK Black / 図柄=Archivo Black
+  音: しづリンク\sounds\pachi(キラキラ効果音工房・効果音ラボ。再配布禁止なので公開の場所に置かない)
+-->
+<style>
+  html, body { margin: 0; width: 1080px; height: 520px; overflow: hidden; background: transparent;
+    font-family: "BIZ UDPGothic", "Meiryo", sans-serif; }
+  * { box-sizing: border-box; }
+  /* 2026-12-19 立体の文字の動画(継続・終了・7) */
+  .z3 { position: absolute; left: 0; top: 0; width: 1080px; height: 520px; z-index: 30; opacity: 0; pointer-events: none; }
+  .z3.on { opacity: 1; }
+  #z7 { left: 280px; width: 520px; height: 520px; }
+  #bb { transition: opacity .12s; } #bb.under { opacity: .0; }
+  /* 画面全体モード */
+  #full { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; display: none; opacity: 0; transition: opacity .3s; z-index: 0; }
+  #full.on { opacity: 1; }
+  #full video { position: absolute; left: 0; width: 1080px; }
+  #fullRays { top: 0; height: 1920px; object-fit: cover; }
+  #full7 { top: 420px; height: 1080px; opacity: 0; }
+  #full7.on { opacity: 1; }
+  body.fullmode #stage { z-index: 1; }
+  #stage.on.away { opacity: 0; transition: opacity .12s; }
+  /* 2026-12-19 倍々は背景なし(本人「個数のも背景なしでいいよ」「背景毎回ダサいから」)。ゲームの上に数字と文字だけ */
+  #stage.nobg #bgs, #stage.nobg #line, #stage.nobg #band { display: none; }
+  #stage.nobg #bb, #stage.nobg #reels, #stage.nobg .tel, #stage.nobg #cut { filter: drop-shadow(0 6px 10px rgba(0,0,0,.65)) drop-shadow(0 0 3px rgba(0,0,0,.5)); }
+  #stage.nobg.dim::after { display: none; }
+  #stage { position: absolute; inset: 0; opacity: 0; transition: opacity .25s; }
+  #stage.on { opacity: 1; }
+  /* 背景の動画: ふだんは枠の中だけ、熱いときは画面いっぱいに広がる */
+  #bgs { position: absolute; inset: 0; clip-path: inset(30px 40px 30px 40px round 22px); transition: clip-path .35s cubic-bezier(.3,1.3,.5,1); }
+  #bgs.full { clip-path: inset(0 0 0 0 round 28px); }
+  #bgs video { position: absolute; inset: 0; width: 1080px; height: 520px; object-fit: cover; opacity: 0; transition: opacity .25s; }
+  #bgs video.on { opacity: 1; }
+  /* 枠は細い金の線1本だけ(熱いときは消えて全画面) */
+  #line { position: absolute; left: 40px; top: 30px; right: 40px; bottom: 30px; border-radius: 22px; pointer-events: none;
+    border: 2px solid rgba(244,206,120,.95); box-shadow: 0 0 14px rgba(255,200,90,.45), inset 0 0 26px rgba(0,0,0,.55); transition: opacity .3s; }
+  #stage.hot #line { opacity: 0; }
+  #ttl, #who { position: absolute; top: 44px; font-weight: 900; font-size: 24px; color: #fff; white-space: nowrap; z-index: 24;
+    -webkit-text-stroke: 5px rgba(0,0,0,.85); paint-order: stroke fill; letter-spacing: .04em; }
+  #ttl { left: 70px; } #who { right: 70px; max-width: 420px; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+
+  /* 図柄 */
+  #reels { position: absolute; left: 0; right: 0; top: 136px; height: 260px; display: none; justify-content: center; gap: 22px; }
+  .reel { width: 262px; height: 260px; position: relative; overflow: hidden;
+    -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 5%, #000 95%, transparent 100%); }
+  .strip { position: absolute; left: 0; right: 0; top: 0; }
+  .sym { height: 260px; display: grid; place-items: center; }
+  .sym img { height: 244px; }
+  .reel.spin .strip { animation: roll .16s linear infinite; filter: blur(4px) brightness(1.15); }
+  .reel.slow .strip { animation-duration: .55s; filter: blur(1.5px); }
+  @keyframes roll { from { transform: translateY(-1040px); } to { transform: translateY(0); } }
+  .reel.stop .sym img { animation: land .32s cubic-bezier(.3,1.7,.5,1); }
+  @keyframes land { 0% { transform: translateY(-50px) scale(1.08); } 100% { transform: none; } }
+  .reel.art .sym img { height: 236px; max-width: 250px; object-fit: contain; }
+  #stage.artmode #tRes { top: 452px; } #stage.artmode #tReach { top: 458px; } #stage.artmode #tReach img { height: 112px; } #tRes { width: max-content; } #stage.artmode #tRes > img { height: 104px; } #stage.artmode #tRes .txt { font-size: 64px; -webkit-text-stroke: 10px #000; }
+  .reel.hit .sym img { animation: beat .45s ease-in-out infinite alternate; filter: drop-shadow(0 0 16px rgba(255,220,100,.95)); }
+  @keyframes beat { from { transform: scale(1); } to { transform: scale(1.08); } }
+
+  /* 保留(倍々) */
+  #bb { position: absolute; left: 0; right: 0; top: 118px; height: 290px; display: none; align-items: center; justify-content: center; gap: 6px; }
+
+  #gem.up { animation: gemup .55s cubic-bezier(.2,1.8,.4,1); }
+  @keyframes gemup { 0% { transform: scale(.4) rotate(-25deg); filter: brightness(2.2); } 100% { transform: none; filter: none; } }
+  .dg { display: flex; align-items: flex-end; --dh: 128px; }
+  .dg img { height: var(--dh); margin-right: calc(var(--dh) * -.40); }
+  .dg img:last-child { margin-right: 0; }
+  .dg i { width: calc(var(--dh) * .12); flex: none; }
+  .dg img.l { height: calc(var(--dh) * .8); margin-right: calc(var(--dh) * -.05); margin-bottom: 4px; }
+  .dg img.c { height: calc(var(--dh) * .45); margin: 0 calc(var(--dh) * -.2) 0 calc(var(--dh) * -.14); }
+  .dg img.u { height: calc(var(--dh) * .75); margin-left: calc(var(--dh) * .3); margin-bottom: 4px; }
+  #digits { height: 210px; --dh: 180px; }
+  #digits.pop { animation: pop .42s cubic-bezier(.2,1.8,.4,1); }
+  @keyframes pop { 0% { transform: scale(1.35); filter: brightness(1.8); } 100% { transform: none; filter: none; } }
+  .ring { position: absolute; left: 50%; top: 50%; width: 260px; height: 260px; margin: -130px 0 0 -130px; border-radius: 50%;
+    border: 10px solid var(--rc, #fff); opacity: 0; pointer-events: none; filter: blur(1px); }
+  .ring.go { animation: ring .6s ease-out; }
+  @keyframes ring { 0% { opacity: .95; transform: scale(.5); } 100% { opacity: 0; transform: scale(2.2); } }
+
+  /* 文字(作り込んだ画像) */
+  .tel { position: absolute; left: 50%; top: 50%; opacity: 0; pointer-events: none; z-index: 20; }
+  .tel img { display: block; }
+  .tel .glint { position: absolute; inset: 0; -webkit-mask-size: 100% 100%; mix-blend-mode: screen;
+    background: linear-gradient(105deg, transparent 40%, rgba(255,255,255,.95) 50%, transparent 60%) no-repeat; background-size: 260% 100%; background-position: 140% 0; }
+  .tel.go { animation: slam .42s cubic-bezier(.2,1.5,.4,1) forwards; }
+  .tel.go .glint { animation: glint 1.1s .35s ease-in-out infinite; }
+  @keyframes slam { 0% { opacity: 0; transform: translate(-50%, -50%) scale(2.8) rotate(var(--rot, -4deg)); filter: brightness(2.5); }
+                    55% { opacity: 1; } 100% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(var(--rot, -4deg)); filter: none; } }
+  @keyframes glint { from { background-position: 140% 0; } to { background-position: -40% 0; } }
+  .tel.out { animation: telout .22s ease-in forwards; }
+  @keyframes telout { from { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(var(--rot, -4deg)); } to { opacity: 0; transform: translate(-50%, -50%) scale(1.15) rotate(var(--rot, -4deg)); } }
+  #tReach { top: 396px; --rot: -5deg; } #tReach img { height: 150px; }
+  #tGeki  { top: 262px; --rot: -4deg; } #tGeki img { height: 310px; }
+  #tStop  { top: 262px; --rot: -3deg; } #tStop img { height: 130px; }
+  #tRes   { top: 262px; --rot: -2deg; } #tRes > img { height: 150px; max-width: 960px; object-fit: contain; }
+  #tRes .txt { font-weight: 900; font-size: 84px; color: #fff; white-space: nowrap; -webkit-text-stroke: 12px #000; paint-order: stroke fill; }
+  #tSub   { top: 372px; --rot: -2deg; display: flex; align-items: flex-end; } #tSub > img { height: 70px; }
+  /* 結果の下だけ少し暗くする(帯や線は引かない) */
+  #band { position: absolute; left: 40px; right: 40px; top: 150px; height: 230px; z-index: 19; opacity: 0; transition: opacity .25s; pointer-events: none;
+    background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(0,0,10,.72), rgba(0,0,10,.4) 55%, transparent 75%); }
+  #band.on { opacity: 1; }
+  #stage.withcut #band { right: 420px; }
+  #stage.withcut #tRes, #stage.withcut #tSub { left: 31%; }
+  #stage.withcut #tRes > img { height: auto; max-height: 150px; max-width: 600px; }
+  #stage.withcut #who { opacity: 0; }
+
+  /* カットイン(本人の絵。左右反転しない・画面の中で横を切らない) */
+  #cutbg { position: absolute; inset: 0; z-index: 17; opacity: 0; pointer-events: none; border-radius: 28px;
+    background: radial-gradient(ellipse 42% 70% at 74% 55%, var(--c1, rgba(255,70,110,.55)), transparent 70%),
+                linear-gradient(90deg, transparent 30%, var(--c2, rgba(60,0,30,.55)) 100%); }
+  #halo { position: absolute; left: 470px; top: -50px; width: 620px; height: 620px; z-index: 17; opacity: 0; pointer-events: none; }
+  #halo.go { animation: halo .5s ease-out forwards, spin 40s linear infinite; }
+  @keyframes halo { from { opacity: 0; scale: .6; } to { opacity: .85; scale: 1; } }
+  @keyframes spin { to { rotate: 360deg; } }
+  #cutbg.go { animation: cutbg .3s ease-out forwards; }
+  @keyframes cutbg { from { opacity: 0; transform: translateX(30%); } to { opacity: 1; transform: none; } }
+  #cut { position: absolute; bottom: 0; z-index: 18; opacity: 0; pointer-events: none; filter: drop-shadow(-10px 0 18px rgba(0,0,0,.55)); }
+  #bigArt { position: absolute; left: 50%; top: 50%; height: 420px; max-width: 700px; object-fit: contain; z-index: 30; opacity: 0; pointer-events: none;
+             filter: drop-shadow(0 0 26px rgba(255,220,110,.95)) drop-shadow(0 10px 14px rgba(0,0,0,.6)); }
+  #bigArt.go { animation: bigart 1.1s cubic-bezier(.2,1.2,.4,1) forwards; }
+  #bigArt.out { animation: bigout .25s ease-in forwards; }
+  @keyframes bigart { 0% { opacity: 0; transform: translate(-50%,-50%) scale(.2) rotateY(540deg); } 45% { opacity: 1; transform: translate(-50%,-50%) scale(1.12) rotateY(0deg); }
+                      60% { transform: translate(-50%,-50%) scale(.96); } 100% { opacity: 1; transform: translate(-50%,-50%) scale(1); } }
+  @keyframes bigout { from { opacity: 1; transform: translate(-50%,-50%) scale(1); } to { opacity: 0; transform: translate(-50%,-50%) scale(1.4); } }
+  #cut.out { animation: cutout .3s ease-in forwards; } @keyframes cutout { from { opacity: 1; } to { opacity: 0; translate: 140px 0; } }
+  #cut.go { animation: cutin .4s cubic-bezier(.2,1.25,.4,1) forwards; }
+  @keyframes cutin { from { opacity: 0; transform: translateX(70%); filter: brightness(3); } 60% { opacity: 1; } to { opacity: 1; transform: none; } }
+  #cut.go.idle { animation: cutin .4s cubic-bezier(.2,1.25,.4,1) forwards, bob 2.4s .4s ease-in-out infinite alternate; }
+  @keyframes bob { from { translate: 0 0; } to { translate: 0 -8px; } }
+  #card { position: absolute; right: 70px; top: 70px; height: 300px; z-index: 21; opacity: 0; pointer-events: none; }
+  #stage.artmode #card { right: 6px; top: 4px; height: 150px; }   /* 絵のリールにかぶらないよう右上に小さく */
+  #card.rv, #stage.artmode #card.rv { left: 50%; right: auto; top: 10px; height: 280px; animation: smack .9s cubic-bezier(.3,1.6,.5,1) forwards; }
+  @keyframes smack { 0% { opacity: 0; transform: translate(60%, -40%) scale(.4) rotate(25deg); } 35% { opacity: 1; transform: translate(-50%, 10%) scale(1.15) rotate(-8deg); }
+                     55% { transform: translate(-50%, 0) scale(1) rotate(-4deg); } 85% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -20%) scale(.9) rotate(-4deg); } }
+  #card.go { animation: card .9s cubic-bezier(.2,1.6,.4,1) forwards; }
+  @keyframes card { 0% { opacity: 0; transform: translateX(160px) rotate(24deg) scale(.6); } 30% { opacity: 1; transform: rotate(7deg) scale(1.05); } 80% { opacity: 1; transform: rotate(7deg) scale(1); } 100% { opacity: 0; transform: translateX(120px) rotate(14deg) scale(.9); } }
+
+  #black { position: absolute; inset: 0; background: #000; opacity: 0; z-index: 30; border-radius: 28px; }
+  #black.on { opacity: 1; }
+  #flash { position: absolute; inset: 0; z-index: 25; opacity: 0; border-radius: 28px; pointer-events: none;
+    background: radial-gradient(circle at 50% 50%, rgba(255,240,190,.85), rgba(255,180,60,.25) 45%, transparent 70%); }
+  #flash.go { animation: flash .5s ease-out; }
+  @keyframes flash { 0% { opacity: 1; } 100% { opacity: 0; } }
+  canvas#spark { position: absolute; inset: 0; pointer-events: none; z-index: 22; }
+  .shake { animation: shake .45s linear; }
+  @keyframes shake { 0%,100% { translate: 0 0 } 20% { translate: -12px 6px } 40% { translate: 10px -6px } 60% { translate: -7px 4px } 80% { translate: 4px -2px } }
+  #stage.dim #reels, #stage.dim #bb { filter: brightness(.3) blur(1px); transition: filter .2s; }
+</style>
+</head>
+<body>
+<div id="full"><video id="fullRays" muted playsinline preload="auto"></video><video id="full7" muted playsinline preload="auto"></video></div>
+<div id="stage">
+  <div id="bgs"></div>
+  <div id="line"></div>
+  <div id="ttl"></div>
+  <div id="who"></div>
+  <div id="reels"><div class="reel" id="r0"><div class="strip"></div></div><div class="reel" id="r1"><div class="strip"></div></div><div class="reel" id="r2"><div class="strip"></div></div></div>
+  <div id="bb"><div id="digits" class="dg"></div></div>
+  <div id="cutbg"></div><img id="halo" alt=""><img id="cut" alt=""><img id="card" alt="">
+  <div id="band"></div>
+  <div class="tel" id="tReach"></div><div class="tel" id="tGeki"></div><div class="tel" id="tStop"></div>
+  <div class="tel" id="tRes"></div><div class="tel" id="tSub"></div>
+  <img id="bigArt" alt=""><video class="z3" id="zK" muted playsinline preload="auto"></video><video class="z3" id="zS" muted playsinline preload="auto"></video><video class="z3" id="z7" muted playsinline preload="auto"></video>
+  <canvas id="spark" width="1080" height="520"></canvas>
+  <div id="flash"></div>
+  <div id="black"></div>
+</div>
+<script>
+const MANIFEST = {"res": {"悪魔": "res_1dfa842c2f.png", "悪魔×2": "res_17798720c0.png", "ブラックホール×5": "res_93c440fa8e.png", "エッグエアドロップ×3": "res_d5e6716726.png", "大当たり 卵+10万": "res_f74fd5b06b.png", "天使": "res_6a11de8273.png", "レーザーメカ×2": "res_dc19f4a57d.png", "ミサイルストライク×3": "res_d15ac84c89.png", "巨大あひる×3": "res_2bc3ff6a81.png", "大当たり 卵−10万": "res_4e0bb740cf.png", "強TNT30": "res_15dde27a96.png", "隕石": "res_2b2012a83b.png", "ゼウス": "res_b883441350.png", "巨大金床": "res_86d95a512c.png", "強TNT100": "res_d6a99020b7.png", "高さアップ": "res_82d22736aa.png", "当たり: 妨害2倍5分": "res_4ce2e746b0.png", "1段埋め": "res_5bf8fb03f9.png", "ブロックの雨": "res_2d0d46e8e0.png", "ブロックの滝": "res_3581467b0d.png", "天使の降臨": "res_bcd630cc2a.png", "高さダウン": "res_ccb8866650.png", "全埋め": "res_b78ad1e146.png", "当たり: 救済2倍5分": "res_dd99445e19.png", "巨大隕石": "res_69e49c323a.png", "巨大クリーパー": "res_247726a091.png", "爆撃機": "res_cb46339d0e.png", "TNTの輪": "res_7837bfa43f.png", "巨大ブラックホール": "res_252b1345b4.png", "核爆弾": "res_cb7a690514.png", "ダンプカー": "res_85bb2dd380.png", "大地の隆起": "res_94c907ae2a.png", "広さダウン": "res_f7b496d89b.png", "はずれ: 妨害2倍10分": "res_32c59ae673.png", "カウント20秒": "res_8a1bfcaedc.png", "5段追加": "res_6f5a7ab462.png", "10段追加": "res_9f1a086d86.png", "20段追加": "res_831c9801bb.png", "-1WIN": "res_dcb2a33817.png", "-2WIN": "res_b2e3adeeea.png", "-3WIN": "res_e8608f99d6.png", "はずれ: お助け2倍10分": "res_eb00fc364f.png", "カウント3秒": "res_6f3e8991c7.png", "エンドラ": "res_764cb1ec25.png", "ウィザー": "res_dbf55cfadc.png", "+1WIN": "res_844160f31d.png", "+2WIN": "res_f08e19b79a.png", "+3WIN": "res_96efe964f2.png", "クリーパー×3": "res_6d9e915873.png", "クリーパー×10": "res_b108c7badf.png", "TNT×3": "res_1d74d604e3.png", "TNT×15": "res_557698653a.png", "スライム×3": "res_f0e050df7d.png", "火事": "res_11c2df05fe.png", "雷×3": "res_541078841a.png", "スピードダウン": "res_d491c90c75.png", "竜巻": "res_6ef69555ed.png", "鳥かご": "res_b611638393.png", "ガスト": "res_9e4d1110c7.png", "お助け20": "res_72e8ce1a3a.png", "お助け60": "res_c1c967b942.png", "お助け200": "res_c44ce2ce34.png", "消防隊": "res_718636cc2d.png", "ゴーレム": "res_65360f8db6.png", "スピードアップ": "res_9fa8b35311.png", "モブ全滅": "res_3c1cd4dcc4.png", "大工さん軍団": "res_7c58297e00.png", "屋根が一瞬で完成": "res_2b2a3e4e0c.png", "強TNT10": "res_02536e222b.png", "閉じ込め": "res_f9f269c185.png", "ブロック50": "res_06305e5669.png", "ブロック150": "res_db09ae3723.png", "2段埋め": "res_6543adc6c7.png", "砂30ブロック": "res_a39259aa01.png", "砂1段": "res_d6a9d09685.png", "砂3段": "res_a272b097c8.png", "砂5段": "res_69c4a20df1.png", "砂7段": "res_87c9f15ca6.png", "砂10段": "res_fb6e34f109.png", "TNT×5": "res_449631efdc.png", "採掘速度アップ5秒": "res_8ebef7f463.png", "TNT×10": "res_33df7d6b41.png", "採掘速度アップ10秒": "res_f98bf7cacd.png", "金ゾンビ3体": "res_1314bc665d.png", "鉄ゾンビ3体": "res_1787a8d61c.png", "鉄の巨大ゾンビ": "res_b06910f214.png", "敵全員1段強化": "res_888bc562e9.png", "敵加速10秒": "res_eb9299bcc9.png", "ダイヤゾンビ5体": "res_392bb0f1d8.png", "鉄ゾンビ30体": "res_b386ec2a6f.png", "的−10": "res_c24b3a9b59.png", "矢の雨": "res_eee54bd702.png", "速い矢10秒": "res_2791ee0991.png", "敵がゆっくり15秒": "res_cc325c0b79.png", "味方クリーパー5体": "res_0c7b33b2f5.png"}, "ttl": {"プチ妨害ガチャ": "ttl_94f221966e.png", "プチ救済ガチャ": "ttl_2505b0b1e4.png", "妨害ガチャ": "ttl_76c144f32a.png", "妨害倍々ガチャ": "ttl_45d7c329de.png", "救済ガチャ": "ttl_1523d791bb.png", "救済倍々ガチャ": "ttl_2f8f35847f.png", "的 倍々ガチャ40%": "ttl_163b1aaae8.png", "的 倍々ガチャ60%": "ttl_fc4803810b.png", "豪華妨害ガチャ": "ttl_75948ec3db.png", "豪華救済ガチャ": "ttl_0c774b1925.png"}};
+const q = new URLSearchParams(location.search);
+const SRC = q.get("src") ? (q.get("src") === "pachi" ? "pachi" : "goose") : (location.pathname.includes("goose") ? "goose" : "pachi");
+// しづリンクから出したときは同じ所、LIVE Studio(GitHub Pages の live/goose.html)・ファイルからは 127.0.0.1:8787 を読む(2026-12-19 LIVE Studioは127.0.0.1のリンクを受け付けないため)
+const BASE = (location.protocol === "http:" && /^(127\.0\.0\.1|localhost)$/.test(location.hostname)) ? "" : "http://127.0.0.1:8787";
+const IMG = BASE + "/pachi_img/";
+const VOL = Math.max(0, Math.min(1, parseFloat(q.get("vol") || "0.7")));
+const MUTE = q.get("mute") === "1";
+const $ = id => document.getElementById(id);
+const fmt = n => Number(n).toLocaleString("ja-JP");
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ---------- 画像を先に読む ----------
+const pre = [];
+function img(name) { const i = new Image(); i.src = IMG + name; pre.push(i); return IMG + name; }
+const FACES = ["bakushou", "bikkuri", "chiin", "gaan", "goukyu", "kira", "pien"];   // ふつうの顔(default)は本人が却下
+for (const f of FACES) img(`sym_${f}.png`);
+const CUTS = [{ src: "cut_tachi.png", right: 40 }, { src: "cut_dress.png", right: 70 }];
+const CARDS = ["card_sdkira.png", "card_sd888.png", "card_sdww.png"];
+for (const c of CUTS) img(c.src); for (const c of CARDS) img(c); img("halo.png"); img("halo.png");
+for (const n of ["0","1","2","3","4","5","6","7","8","9","comma","plus","minus","ko","dan","mato","tamago","suna"]) img(`dig_${n}.png`);
+for (const n of ["reach","geki","stop","max","bai"]) img(`tel_${n}.png`);
+// 背景の動画(種類ごとに用意して重ねる→切り替えで黒くならない)
+const BG = {};
+for (const k of ["calm", "calm_k", "green", "red", "gold", "moon"]) {
+  const v = document.createElement("video"); v.src = IMG + `bg_${k}.webm`; v.muted = true; v.loop = true; v.playsInline = true; v.preload = "auto";
+  $("bgs").appendChild(v); BG[k] = v; v.play().catch(() => {});
+}
+// 2026-12-19 立体の文字(Blenderで描いた透明の動画)
+const FULL = q.get("full") === "1";
+if (FULL) {   // 画面全体(1080×1920)。いつもの演出は ?y= の位置に置く
+  document.documentElement.style.height = document.body.style.height = "1920px";
+  document.body.classList.add("fullmode");
+  const st = $("stage"); st.style.inset = "auto"; st.style.left = "0"; st.style.top = (parseInt(q.get("y") || "700", 10)) + "px";
+  st.style.width = "1080px"; st.style.height = "520px";
+  $("full").style.display = "block";
+  $("fullRays").src = IMG + "z_rays.webm"; $("full7").src = IMG + "z_seven.webm";
+}
+$("zK").src = IMG + "z_keizoku.webm"; $("zS").src = IMG + "z_shuryo.webm"; $("z7").src = IMG + "z_seven.webm";
+function z3(id) {   // 頭から再生して見せる
+  const v = $(id); try { v.pause(); v.currentTime = 0; } catch (e) {}
+  v.classList.add("on"); v.play().catch(() => {});
+}
+function z3off(id) { const v = $(id); v.classList.remove("on"); try { v.pause(); } catch (e) {} }
+function fullOn(seven) {   // 画面いっぱいの放射光(画面全体モードのときだけ)
+  if (!FULL) return false;
+  const r = $("fullRays"); try { r.currentTime = 0; } catch (e) {} r.play().catch(() => {});
+  $("full").classList.add("on");
+  if (seven) { const s = $("full7"); try { s.currentTime = 0; } catch (e) {} s.classList.add("on"); s.play().catch(() => {}); }
+  return true;
+}
+function fullOff() { $("full").classList.remove("on"); $("full7").classList.remove("on"); }
+function bg(kind, full) {
+  for (const k in BG) BG[k].classList.toggle("on", k === kind);
+  $("bgs").classList.toggle("full", !!full);
+  $("stage").classList.toggle("hot", !!full);
+}
+
+// ---------- 音 ----------
+const SE = {};
+["start","step1","step2","step3","step4","step5","impact","fanfare","stop","spin","pi","pi_last","reach","heart","kyuin","doon","jajean"]
+  .forEach(n => { const a = new Audio(BASE + "/pachi_se/" + n + ".mp3"); a.preload = "auto"; SE[n] = a; });
+function se(n, vol = 1) {
+  if (window.__seLog) window.__seLog.push([performance.now(), n, vol]);   // 確認用
+  if (MUTE || !SE[n]) return null;
+  const a = SE[n].cloneNode(); a.volume = Math.min(1, VOL * vol); a.play().catch(() => {}); return a;
+}
+
+// ---------- 部品 ----------
+function tel(id, src, opt = {}) {
+  const e = $(id); e.className = "tel";
+  if (opt.html) e.innerHTML = opt.html;
+  else e.innerHTML = `<img src="${src}"><div class="glint" style="-webkit-mask-image:url('${src}')"></div>`;
+  void e.offsetWidth; e.classList.add("go");
+}
+function telOff(id) { const e = $(id); if (e.classList.contains("go")) { e.classList.remove("go"); e.classList.add("out"); } }
+function shake(el) { el = el || $("stage"); el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); }
+function flash() { const f = $("flash"); f.classList.remove("go"); void f.offsetWidth; f.classList.add("go"); }
+async function puchun(ms) { $("black").classList.add("on"); await sleep(ms); $("black").classList.remove("on"); }
+
+// 火花(文字が出た瞬間にはじける)
+const cv = $("spark"), cx = cv.getContext("2d"); let parts = [];
+function burst(n, col, x = 540, y = 260) {
+  for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, s = 6 + Math.random() * 18;
+    parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 3, life: 1, col }); }
+}
+(function loop() {
+  cx.clearRect(0, 0, 1080, 520); cx.globalCompositeOperation = "lighter";
+  parts = parts.filter(p => p.life > 0);
+  for (const p of parts) {
+    p.x += p.vx; p.y += p.vy; p.vy += .5; p.vx *= .97; p.life -= .022;
+    cx.strokeStyle = `rgba(${p.col},${p.life})`; cx.lineWidth = 3.5;
+    cx.beginPath(); cx.moveTo(p.x, p.y); cx.lineTo(p.x - p.vx * 1.8, p.y - p.vy * 1.8); cx.stroke();
+  }
+  requestAnimationFrame(loop);
+})();
+
+function reset(it) {
+  $("stage").className = "";
+  bg(it.side === "jama" ? "calm" : "calm_k", false);
+  for (const id of ["tReach", "tGeki", "tStop", "tRes", "tSub"]) $(id).className = "tel";
+  $("band").classList.remove("on");
+  $("reels").style.display = "none"; $("bb").style.display = "none";
+  $("who").textContent = it.nick ? it.nick + " さん" : "";
+  $("ttl").textContent = it.title || "";
+  $("cut").className = ""; $("cutbg").className = ""; $("halo").className = ""; $("card").className = "";
+}
+const pick = a => a[Math.floor(Math.random() * a.length)];
+// 本人の絵のカットイン(大当たり・倍々の最大)
+let lastCut = null;
+function cutIn(side) {
+  const c = q.get("cut") ? CUTS[+q.get("cut")] : pick(CUTS.filter(x => x !== lastCut) ), e = $("cut"); lastCut = c;   // 前回と違う絵
+  e.src = IMG + c.src; e.style.right = c.right + "px";
+  const cb = $("cutbg");
+  cb.style.setProperty("--c1", side === "jama" ? "rgba(255,60,90,.5)" : "rgba(60,140,255,.5)");
+  cb.style.setProperty("--c2", side === "jama" ? "rgba(70,0,24,.6)" : "rgba(4,16,70,.6)");
+  cb.className = ""; void cb.offsetWidth; cb.className = "go";
+  const h = $("halo"); h.src = IMG + "halo.png"; h.className = ""; void h.offsetWidth; h.className = "go";
+  e.className = ""; void e.offsetWidth; e.className = "go idle";
+  $("stage").classList.add("withcut");
+}
+// スタンプのカード(リーチのときにぴょんと出る)
+function cardIn() { const e = $("card"); e.src = IMG + pick(CARDS); e.className = ""; void e.offsetWidth; e.className = "go"; }
+function showResult(text, hot) {
+  $("band").classList.add("on");
+  if (MANIFEST.res[text]) tel("tRes", IMG + MANIFEST.res[text]);
+  else tel("tRes", null, { html: `<div class="txt">${String(text).replace(/[&<>]/g, "")}</div>` });
+  if (hot) burst(40, "255,210,90");
+}
+
+// ---------- 倍々 ----------
+const HOLD_BG = [null, null, "green", "red", "gold", "moon"];
+const DIG = { ",": "comma", "+": "plus", "−": "minus", "-": "minus" };
+const UNIT = { "個": "ko", "段": "dan", "的": "mato" };
+const LABEL = { "的": "mato", "砂": "suna" };
+function digitsHTML(v, unit, sign, label) {
+  let h = LABEL[label] ? `<img class="l" src="${IMG}dig_${LABEL[label]}.png"><i></i>` : "";
+  h += sign ? `<img src="${IMG}dig_${DIG[sign]}.png">` : "";
+  for (const ch of fmt(v)) h += ch === "," ? `<i></i>` : `<img src="${IMG}dig_${ch}.png">`;
+  if (UNIT[unit]) h += `<img class="u" src="${IMG}dig_${UNIT[unit]}.png">`;
+  return h;
+}
+const dg = (h, px) => `<div class="dg" style="--dh:${px}px">${h}</div>`;
+function setNum(v, unit, sign) { const d = $("digits"); d.innerHTML = digitsHTML(v, unit, sign); d.classList.remove("pop"); void d.offsetWidth; d.classList.add("pop"); }
+function setGem(i, bump, col) {
+  const g = $("gem"); g.src = IMG + `gem_${Math.min(i, 5)}.png`;
+  if (bump) { g.classList.remove("up"); void g.offsetWidth; g.classList.add("up");
+    const r = $("ring"); r.style.setProperty("--rc", col); r.classList.remove("go"); void r.offsetWidth; r.classList.add("go"); }
+}
+const GEMCOL = ["#ffffff", "#3ea0ff", "#33e07a", "#ff3a2a", "#ffcf3a", "#ffe36a"];
+async function baibai(it) {
+  const steps = it.steps || [], last = steps.length - 1;
+  const maxSteps = it.max || 6, maxed = steps.length >= maxSteps || it.maxed;
+  if (!it.title) it.title = (it.side === "jama" ? "妨害" : "救済") + "倍々ガチャ";
+  reset(it); $("stage").classList.add("nobg");
+  $("bb").style.display = "flex";
+  let first = 0;   // 先読み: 最後まで行きそうなときは、たまに最初から青い保留(はずれもある)
+  if (last >= 3 && Math.random() < 0.45) first = 1; else if (last < 3 && Math.random() < 0.12) first = 1;
+  setNum(steps[0], it.unit);
+  $("stage").classList.add("on"); se("start", .8);
+  await sleep(900);
+  for (let i = 1; i < steps.length; i++) {
+    const top = i === last && maxed, lv = top ? 5 : Math.max(i, first);
+    if (top) await puchun(170);
+    if (!top) {   // 2026-12-19 1段ごとに「継続」の立体文字が回って止まる→数字が倍に
+      $("bb").classList.add("under"); z3("zK"); se("pi", .9);
+      await sleep(520); z3off("zK"); $("bb").classList.remove("under");
+    }
+    setNum(steps[i], it.unit);
+    if (HOLD_BG[lv]) bg(HOLD_BG[lv], lv >= 3);
+    if (top) { se("step5"); se("impact"); flash(); shake(); $("stage").classList.add("dim"); fullOn(false); tel("tGeki", IMG + "tel_geki.png"); burst(70, "255,220,120"); }
+    else { se("step" + Math.min(i, 4)); if (lv >= 3) burst(24, lv >= 4 ? "255,210,90" : "255,120,70", 330, 260); }
+    await sleep(top ? 760 : 380);
+  }
+  $("stage").classList.add("dim");
+  if (maxed) {
+    telOff("tGeki"); await sleep(140);
+    cutIn(it.side); se("jajean", .9); await sleep(380);
+    se("fanfare");
+    $("stage").classList.remove("dim");
+    $("bb").style.visibility = "hidden";
+    $("band").classList.add("on"); burst(40, "255,210,90", 360, 260); tel("tRes", null, { html: dg(digitsHTML(steps[last], it.unit, it.sign || (it.side === "jama" ? "+" : "−"), it.label), 116) });
+    tel("tSub", null, { html: `<img src="${IMG}tel_max.png">` + dg(digitsHTML(steps[last] / steps[0]), 66) + `<img src="${IMG}tel_bai.png">` });
+    await sleep(2800); $("bb").style.visibility = "";
+  } else {
+    await sleep(380);
+    $("bb").style.visibility = "hidden"; se("stop"); z3("zS");   // 2026-12-19「終了」の立体文字が倒れてくる
+    await sleep(800); z3off("zS");
+    $("band").classList.add("on"); $("bb").style.visibility = "hidden";
+    tel("tRes", null, { html: dg(digitsHTML(steps[last], it.unit, it.sign || (it.side === "jama" ? "+" : "−"), it.label), 150) });
+    await sleep(1420); $("bb").style.visibility = "";
+  }
+}
+
+// ---------- 絵柄3つ ----------
+// 揃う顔: 強い=爆笑、大当たり=キラ。ふつうはバラバラ(最初の2つも違う顔にしてリーチに見せない)
+const symHTML = n => `<div class="sym"><img src="${IMG}${String(n).startsWith("art_") ? n : "sym_" + n}.png"></div>`;
+// 2026-12-19 効果の絵が回る(本人「効果のイラストをぐるぐる回してもいい、パチみたいに」)。it.pool=そのガチャの中身の絵、it.art=当たった絵
+let POOL = null;
+function finals(tier) {
+  if (tier === "big") return ["kira", "kira", "kira"];
+  if (tier === "strong") return ["bakushou", "bakushou", "bakushou"];
+  const N = FACES.filter(f => f !== "kira"), a = pick(N);
+  let b = pick(N); while (b === a) b = pick(N);
+  return [a, b, pick(N)];
+}
+function fillStrip(reel, final) {
+  const src = POOL || FACES;
+  let h = ""; for (let i = 0; i < 4; i++) h += symHTML(pick(src));
+  reel.querySelector(".strip").innerHTML = h + h; reel.dataset.final = final;
+}
+function stopReel(reel) {
+  const n = reel.dataset.final; reel.classList.remove("spin", "slow");   // art クラスは残す
+  reel.querySelector(".strip").innerHTML = symHTML(n);
+  reel.classList.remove("stop"); void reel.offsetWidth; reel.classList.add("stop");
+}
+async function gacha(it) {
+  const tier = it.tier === "big" || it.tier === "strong" ? it.tier : "normal";
+  POOL = (it.pool && it.art) ? it.pool.map(a => "art_" + a) : null;
+  for (const a of POOL || []) img(a + ".png");
+  const F = POOL ? Array(3).fill("art_" + it.art) : finals(tier);
+  if (!it.title) it.title = (it.side === "jama" ? "妨害" : "救済") + "ガチャ";
+  reset(it); $("stage").classList.add("nobg");   // 2026-12-19 ガチャも背景なし(本人「なしでいいと思う」)
+  $("reels").style.display = "flex"; $("stage").classList.toggle("artmode", !!POOL);
+  const R = [$("r0"), $("r2"), $("r1")];   // 2026-12-19 端(左→右)が先に止まり、真ん中が最後(パチ・メダルゲームの並び)
+  R.forEach((r, i) => { r.className = "reel spin" + (POOL ? " art" : ""); fillStrip(r, F[i]); });
+  $("stage").classList.add("on");
+  let spin = se("spin", 1);
+  const T = tier === "normal" ? [1000, 1250, 1500] : tier === "strong" ? [1000, 1350, 2400] : [1000, 1350, 3000];
+  const t0 = performance.now(), at = ms => sleep(Math.max(0, ms - (performance.now() - t0)));
+  await at(T[0]); stopReel(R[0]); se("pi");
+  await at(T[1]); stopReel(R[1]); se("pi");
+  if (tier !== "normal") {   // 熱いときだけ全画面
+    await at(1430); await puchun(tier === "big" ? 200 : 110);
+    bg(tier === "big" ? "gold" : "red", true);
+    R[0].classList.add("hit"); R[1].classList.add("hit"); R[2].classList.add("slow");
+    se("reach"); tel("tReach", IMG + "tel_reach.png"); shake(); burst(40, tier === "big" ? "255,210,90" : "255,110,70", 540, 400);
+    await at(1750); cardIn(); se("kyuin", .5);
+    await at(1950); se("heart"); shake();
+    if (tier === "big") { await at(2500); se("heart", 1.1); shake(); bg("moon", true); flash(); }
+    await at(T[2] - 140); telOff("tReach");
+  }
+  await at(T[2]);
+  if (POOL && it.revive) {   // 2026-12-19 復活: 真ん中が一度ちがう絵で止まる→カードが叩く→回り直して当たり(本人「メダルゲームみたいな演出もあり」)
+    const fam = a => a.replace(/\d+$/, ""), win = "art_" + it.art;
+    let others = POOL.filter(a => a !== win && fam(a) !== fam(win));   // 同じ絵の数ちがい(-1と-2など)は見分けにくいので、別の絵で止める
+    if (!others.length) others = POOL.filter(a => a !== win);
+    if (others.length) {
+      const c = R[2]; c.classList.remove("spin", "slow");
+      c.querySelector(".strip").innerHTML = symHTML(pick(others));
+      c.classList.remove("stop"); void c.offsetWidth; c.classList.add("stop");
+      if (spin) { try { spin.pause(); } catch (e) {} }
+      se("stop", .7); R[0].classList.remove("hit"); R[1].classList.remove("hit"); telOff("tReach");
+      await sleep(650);
+      const cd = $("card"); cd.src = IMG + pick(CARDS); cd.className = ""; void cd.offsetWidth; cd.className = "rv"; se("heart", 1.1); se("doon", .8); shake(); flash();
+      await sleep(250);
+      c.className = "reel art spin"; fillStrip(c, "art_" + it.art); spin = se("spin", 1);
+      await sleep(700);
+    }
+  }
+  if (spin) { try { spin.pause(); } catch (e) {} }
+  if (window.__seLog) window.__seLog.push([performance.now(), "!spin_end", 0]);
+  stopReel(R[2]); se("pi_last"); if (tier !== "normal") R.forEach(r => r.classList.add("hit"));
+  if (tier === "big") {
+    se("kyuin"); se("doon", .9); shake(); flash(); burst(90, "255,225,120");
+    $("stage").classList.add("dim");   // 2026-12-19 激熱の代わりに、回って止まる7(画面全体モードでは画面いっぱい)
+    if (POOL) {   // 2026-12-19 絵のときは7ではなく、当たった絵そのものが大きく回って出る(本人「7が出てくるのは意味がわからない」)
+      fullOn(false); const b = $("bigArt"); b.src = IMG + "art_" + it.art + ".png";
+      b.className = ""; void b.offsetWidth; b.className = "go";
+      await sleep(1100); b.className = "out";
+    } else {
+    const big7 = fullOn(true); if (big7) $("stage").classList.add("away"); else z3("z7");   // 画面全体では、いつもの枠を一度消して7だけを見せる
+    await sleep(900); z3off("z7"); $("full7").classList.remove("on"); $("stage").classList.remove("away");
+    }
+    cutIn(it.side); se("jajean", .9); await sleep(380); se("fanfare");
+    if (POOL) {   // 絵のときはカットインを短く引いて、そろった3つの絵を最後に見せる
+      await sleep(900); $("stage").classList.remove("withcut"); $("cut").className = "out"; $("halo").className = ""; $("cutbg").className = "";
+    }
+    if (!POOL) $("reels").style.visibility = "hidden"; $("stage").classList.remove("dim");
+    showResult(it.result || "", true);
+    await sleep(2700); $("reels").style.visibility = "";
+    return;
+  } else { se("stop", tier === "strong" ? 1 : .85); await sleep(450); }
+  if (!POOL) $("stage").classList.add("dim");
+  showResult(it.result || "", tier !== "normal");
+  await sleep(2500);
+}
+
+let queue = [], busy = false, lastSeq = 0, first = true;
+async function show(it) {
+  if (it.type === "baibai") await baibai(it); else await gacha(it);
+  for (const id of ["tReach", "tGeki", "tStop", "tRes", "tSub"]) telOff(id);
+  $("stage").classList.remove("on"); $("band").classList.remove("on");
+  $("cut").className = ""; $("cutbg").className = ""; $("halo").className = "";
+  fullOff(); z3off("zK"); z3off("zS"); z3off("z7");
+  await sleep(450); bg("calm", false); $("stage").classList.remove("dim");
+}
+async function run() { if (busy) return; busy = true; while (queue.length) await show(queue.shift()); busy = false; }
+async function poll() {
+  try {
+    const d = await (await fetch(BASE + "/api/" + SRC, { cache: "no-store" })).json();
+    if (d.seq < lastSeq) lastSeq = 0;
+    if (!first) for (const it of d.items) if (it.id > lastSeq) queue.push(it);
+    lastSeq = d.seq; first = false; run();
+  } catch (e) {}
+}
+window.__push = it => { queue.push(it); run(); };
+if (q.get("demo")) {
+  queue.push(
+    { type: "baibai", side: "jama", p: .6, steps: [6000, 12000, 24000, 48000, 96000, 192000], unit: "個", label: "卵", nick: "つきみだんご" },
+    { type: "gacha", side: "kyuusai", tier: "normal", result: "巨大あひる×3", nick: "しろくま" },
+    { type: "gacha", side: "jama", tier: "strong", result: "悪魔×2", nick: "しろくま" },
+    { type: "baibai", side: "kyuusai", p: .4, steps: [6000, 12000, 24000], unit: "個", label: "卵", nick: "うさぎ" },
+    { type: "gacha", side: "jama", tier: "big", result: "大当たり 卵+10万", nick: "つきみだんご" });
+  run();
+} else { poll(); setInterval(poll, 700); }
+</script>
+</body>
+</html>
